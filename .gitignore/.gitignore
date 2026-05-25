@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+build/
+.env
+.env.local
+.cache/
+*.log
+
+backend/.env
+.env
+.env.local

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "1",
+    "createdAt": "2026-05-22T13:53:39.454Z",
+    "updatedAt": "2026-05-22T13:53:39.454Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T13:53:39.449Z"
+  },
+  {
+    "id": "2",
+    "createdAt": "2026-05-22T14:22:38.518Z",
+    "updatedAt": "2026-05-22T14:22:38.518Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T14:22:38.515Z"
+  },
+  {
+    "id": "3",
+    "createdAt": "2026-05-22T14:22:56.526Z",
+    "updatedAt": "2026-05-22T14:22:56.526Z",
+    "adminId": "1",
+    "action": "Started Attendance Session: Weekly Drill (Daily Parade)",
+    "timestamp": "2026-05-22T14:22:56.526Z"
+  },
+  {
+    "id": "4",
+    "createdAt": "2026-05-22T14:25:36.759Z",
+    "updatedAt": "2026-05-22T14:25:36.759Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T14:25:36.756Z"
+  },
+  {
+    "id": "5",
+    "createdAt": "2026-05-22T14:28:25.546Z",
+    "updatedAt": "2026-05-22T14:28:25.546Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T14:28:25.545Z"
+  },
+  {
+    "id": "6",
+    "createdAt": "2026-05-22T14:28:54.459Z",
+    "updatedAt": "2026-05-22T14:28:54.459Z",
+    "adminId": "1",
+    "action": "Closed Attendance Session: Weekly Drill. Marked 0 Absent, 0 Leave.",
+    "timestamp": "2026-05-22T14:28:54.459Z"
+  },
+  {
+    "id": "7",
+    "createdAt": "2026-05-22T14:56:59.879Z",
+    "updatedAt": "2026-05-22T14:56:59.879Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T14:56:59.872Z"
+  },
+  {
+    "id": "8",
+    "createdAt": "2026-05-22T14:58:14.472Z",
+    "updatedAt": "2026-05-22T14:58:14.472Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T14:58:14.472Z"
+  },
+  {
+    "id": "9",
+    "createdAt": "2026-05-22T15:03:42.353Z",
+    "updatedAt": "2026-05-22T15:03:42.353Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-22T15:03:42.222Z"
+  },
+  {
+    "id": "10",
+    "createdAt": "2026-05-23T11:41:49.497Z",
+    "updatedAt": "2026-05-23T11:41:49.497Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-23T11:41:49.482Z"
+  },
+  {
+    "id": "11",
+    "createdAt": "2026-05-23T12:07:06.591Z",
+    "updatedAt": "2026-05-23T12:07:06.591Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-23T12:07:06.580Z"
+  },
+  {
+    "id": "12",
+    "createdAt": "2026-05-23T12:09:55.325Z",
+    "updatedAt": "2026-05-23T12:09:55.325Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-23T12:09:55.324Z"
+  },
+  {
+    "id": "13",
+    "createdAt": "2026-05-25T05:07:11.427Z",
+    "updatedAt": "2026-05-25T05:07:11.427Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-25T05:07:11.426Z"
+  },
+  {
+    "id": "14",
+    "createdAt": "2026-05-25T05:07:21.246Z",
+    "updatedAt": "2026-05-25T05:07:21.246Z",
+    "adminId": "1",
+    "action": "Deleted Cadet Rahul Sharma (MH21SDA102452)",
+    "timestamp": "2026-05-25T05:07:21.246Z"
+  },
+  {
+    "id": "15",
+    "createdAt": "2026-05-25T05:08:32.529Z",
+    "updatedAt": "2026-05-25T05:08:32.529Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-05-25T05:08:32.529Z"
+  }
+]

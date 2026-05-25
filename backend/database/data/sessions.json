@@ -1,0 +1,12 @@
+[
+  {
+    "id": "1",
+    "createdAt": "2026-05-22T14:22:56.524Z",
+    "updatedAt": "2026-05-22T14:28:54.456Z",
+    "title": "Weekly Drill",
+    "type": "Daily Parade",
+    "status": "closed",
+    "date": "2026-05-22",
+    "createdBy": "1"
+  }
+]

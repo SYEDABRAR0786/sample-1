@@ -1,0 +1,24 @@
+{
+  "short_name": "AIT NCC",
+  "name": "AIT Pune NCC Unit Portal",
+  "description": "Official Cadet Management Portal of AIT Pune NCC Unit.",
+  "icons": [
+    {
+      "src": "/ncc-logo.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ncc-logo.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0b2240",
+  "theme_color": "#0b2240",
+  "display": "standalone",
+  "orientation": "portrait"
+}

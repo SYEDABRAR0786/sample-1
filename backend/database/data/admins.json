@@ -1,0 +1,11 @@
+[
+  {
+    "id": "1",
+    "createdAt": "2026-05-22T13:47:58.470Z",
+    "updatedAt": "2026-05-22T13:47:58.473Z",
+    "fullName": "Commanding Officer",
+    "email": "admin@aitncc.in",
+    "password": "$2a$10$O5.LYl58swpasl45Y89aW.sfXHGxrp1x6QmJO6mLHLN8DWu/rQWzq",
+    "role": "admin"
+  }
+]
