@@ -1,17 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, Calendar, FileText, 
   CheckSquare, Bell, Shield, LogOut, ChevronRight,
-  TrendingUp, Award, UserCheck, UserPlus, HelpCircle, 
-  Plus, Search, Download, Trash2, Eye, EyeOff, Loader, Upload, AlertTriangle, Mail
+  TrendingUp, Award, UserCheck, UserPlus, 
+  Search, Download, Trash2, Loader, AlertTriangle, Mail,
+  Camera
 } from 'lucide-react';
 import api, { BACKEND_URL } from '../utils/api';
+import SessionControl from './admin/SessionControl';
+import FaceEnrollment from '../components/attendance/FaceEnrollment';
 
 const formatBranchAndYear = (branch, year) => {
   if (!branch) return '';
   const b = branch.trim().toLowerCase();
-  let shortcut = branch.trim();
+  let shortcut;
 
   if (b.includes('computer') || b.includes('cse')) {
     shortcut = 'CSE';
@@ -29,7 +32,7 @@ const formatBranchAndYear = (branch, year) => {
     shortcut = branch.toUpperCase();
   }
 
-  let yearStr = '';
+  let yearStr;
   const y = String(year).trim();
   if (y === '1') yearStr = '1st Year';
   else if (y === '2') yearStr = '2nd Year';
@@ -43,7 +46,10 @@ const formatBranchAndYear = (branch, year) => {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
-  const [adminUser, setAdminUser] = useState(null);
+  const [adminUser] = useState(() => {
+    const userStr = localStorage.getItem('ncc_user');
+    return userStr ? JSON.parse(userStr) : null;
+  });
 
   // States for lists
   const [stats, setStats] = useState(null);
@@ -67,8 +73,6 @@ export default function AdminDashboard() {
   const [cadetSearch, setCadetSearch] = useState('');
   const [cadetSdsFilter, setCadetSdsFilter] = useState('');
   const [cadetStatusFilter, setCadetStatusFilter] = useState('');
-  const [historyDate, setHistoryDate] = useState('');
-  const [historyType, setHistoryType] = useState('');
 
   // Form Inputs
   const [sessionTitle, setSessionTitle] = useState('');
@@ -103,28 +107,26 @@ export default function AdminDashboard() {
   const [sessionReport, setSessionReport] = useState([]);
   const [activeSession, setActiveSession] = useState(null);
   const [confirmCloseSessionId, setConfirmCloseSessionId] = useState(null);
+  const [selectedEnrollCadet, setSelectedEnrollCadet] = useState(null);
 
   // 1. Initial Load & Auth Check
   useEffect(() => {
-    const userStr = localStorage.getItem('ncc_user');
     const token = localStorage.getItem('ncc_token');
     
-    if (!token || !userStr) {
+    if (!token || !adminUser) {
       navigate('/login');
       return;
     }
     
-    const parsedUser = JSON.parse(userStr);
-    if (parsedUser.role !== 'admin') {
+    if (adminUser.role !== 'admin') {
       navigate('/login');
       return;
     }
     
-    setAdminUser(parsedUser);
     loadAllData();
-  }, [navigate]);
+  }, [navigate, adminUser]);
 
-  const loadAllData = async () => {
+  async function loadAllData() {
     setLoading(true);
     setError('');
     try {
@@ -140,32 +142,32 @@ export default function AdminDashboard() {
       const activeSessionRes = await api.get('/attendance/session/active');
       if (activeSessionRes.success) setActiveSession(activeSessionRes.session);
 
-      const leavesRes = await api.get('/leaves/all');
+      const leavesRes = await api.get('/leaves');
       if (leavesRes.success) setLeaves(leavesRes.leaves);
 
-      const dutiesRes = await api.get('/duties/all');
+      const dutiesRes = await api.get('/duties');
       if (dutiesRes.success) setDuties(dutiesRes.duties);
 
-      const campsRes = await api.get('/camps/all');
+      const campsRes = await api.get('/camps');
       if (campsRes.success) setCamps(campsRes.camps);
 
       const noticesRes = await api.get('/notices/all');
       if (noticesRes.success) setNotices(noticesRes.notices);
 
-      const auditRes = await api.get('/audit');
-      if (auditRes.success) setAuditLogs(auditRes.logs);
+      const auditLogsRes = await api.get('/audit/all');
+      if (auditLogsRes.success) setAuditLogs(auditLogsRes.logs);
 
-      const smsRes = await api.get('/admin/sms-logs');
-      if (smsRes.success) setSmsLogs(smsRes.logs);
+      const smsLogsRes = await api.get('/audit/sms');
+      if (smsLogsRes.success) setSmsLogs(smsLogsRes.logs);
 
-      const contactMessagesRes = await api.get('/admin/contact-messages');
+      const contactMessagesRes = await api.get('/notices/contact-messages');
       if (contactMessagesRes.success) setContactMessages(contactMessagesRes.messages);
     } catch (err) {
-      setError('Error loading portal data: ' + err.message);
+      setError('Error loading administration data: ' + err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleLogout = () => {
     localStorage.removeItem('ncc_token');
@@ -644,7 +646,7 @@ export default function AdminDashboard() {
         <header class="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-gray-200 pb-5 mb-8 print:hidden">
           <div>
             <h1 class="text-2xl font-bold font-rajdhani uppercase text-navy">
-              NCC Commanding Control Workspace
+              Admin Control Workspace
             </h1>
             <p class="text-xs text-gray-500 font-inter mt-1">
               Welcome back, Commanding Officer. Manage parade assemblies, verify face metrics, and review leave requests.
@@ -898,6 +900,7 @@ export default function AdminDashboard() {
                           <th class="p-4">Rank / Year</th>
                           <th class="p-4">Squad</th>
                           <th class="p-4">Contact</th>
+                          <th class="p-4">Biometrics</th>
                           <th class="p-4">Status</th>
                           <th class="p-4 text-center">Actions</th>
                         </tr>
@@ -932,6 +935,19 @@ export default function AdminDashboard() {
                               <p class="text-xxs text-gray-400 mt-0.5">{cadet.mobileNumber}</p>
                             </td>
                             <td class="p-4">
+                              {Array.isArray(cadet.face_descriptor) && cadet.face_descriptor.length === 128 ? (
+                                <span className="flex items-center space-x-1 bg-green-50 border border-green-200 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                                  <Shield size={10} className="fill-current text-green-600" />
+                                  <span>Enrolled</span>
+                                </span>
+                              ) : (
+                                <span className="flex items-center space-x-1 bg-gray-50 border border-gray-200 text-gray-500 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                                  <Shield size={10} className="text-gray-400" />
+                                  <span>Missing</span>
+                                </span>
+                              )}
+                            </td>
+                            <td class="p-4">
                               <span class={`px-2 py-0.5 rounded text-xxs font-bold uppercase ${
                                 cadet.status === 'approved' ? 'bg-green-100 text-green-700' : 'bg-gold/15 text-[#aa7a18]'
                               }`}>
@@ -940,6 +956,15 @@ export default function AdminDashboard() {
                             </td>
                             <td class="p-4">
                               <div class="flex items-center justify-center space-x-2">
+                                {cadet.status === 'approved' && (
+                                  <button
+                                    onClick={() => setSelectedEnrollCadet(cadet)}
+                                    className="p-1.5 text-navy hover:bg-navy/5 rounded transition-all cursor-pointer"
+                                    title={Array.isArray(cadet.face_descriptor) && cadet.face_descriptor.length === 128 ? "Re-enroll Biometrics" : "Enroll Biometrics"}
+                                  >
+                                    <Camera size={14} />
+                                  </button>
+                                )}
                                 {cadet.status === 'pending' && (
                                   <button
                                     onClick={() => handleApproveCadet(cadet.id)}
@@ -965,229 +990,34 @@ export default function AdminDashboard() {
                     </table>
                   </div>
                 )}
+
+                {/* Admin Face Enrollment Modal Overlay */}
+                {selectedEnrollCadet && (
+                  <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+                    <div className="relative bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+                      <button
+                        onClick={() => setSelectedEnrollCadet(null)}
+                        className="absolute top-4 right-4 text-white hover:text-gold transition-colors z-20 text-xs font-bold bg-navy/40 hover:bg-navy/80 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                      >
+                        Close [X]
+                      </button>
+                      <FaceEnrollment
+                        cadetId={selectedEnrollCadet.id}
+                        cadetName={selectedEnrollCadet.fullName}
+                        onSuccess={() => {
+                          loadAllData();
+                          setTimeout(() => setSelectedEnrollCadet(null), 1500);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {/* TAB 3: ATTENDANCE */}
             {activeTab === 'attendance' && (
-              <div class="space-y-8">
-                
-                {/* Top session controls panel */}
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                  {/* Start New Session Form (5 cols) */}
-                  <div class="lg:col-span-5 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm print:hidden">
-                    <h3 class="text-sm font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-3 mb-4">
-                      Start Parade Attendance Session
-                    </h3>
-                    
-                    {activeSession ? (
-                      <div class="p-5 rounded-xl bg-orange-50 border border-orange-100 space-y-4">
-                        <div>
-                          <div class="flex items-center space-x-1.5 text-orange-800 font-bold text-xs uppercase mb-1">
-                            <span class="h-2.5 w-2.5 rounded-full bg-ncc-red animate-ping inline-block"></span>
-                            <span>Active Parade Session Run</span>
-                          </div>
-                          <h4 class="font-bold text-navy text-sm mt-2">{activeSession.title}</h4>
-                          <p class="text-xxs text-gray-500 mt-1">Started on {activeSession.date} ({activeSession.type})</p>
-                        </div>
-                        {confirmCloseSessionId === activeSession.id ? (
-                          <div class="space-y-2 bg-white p-3 rounded-lg border border-orange-200">
-                            <p class="text-xxs font-bold text-orange-850 uppercase leading-snug">
-                              Confirm: Remaining cadets will be marked Absent. Proceed?
-                            </p>
-                            <div class="grid grid-cols-2 gap-2 pt-1">
-                              <button
-                                onClick={() => handleCloseSession(activeSession.id)}
-                                disabled={actionLoading}
-                                class="py-1.5 bg-ncc-red hover:bg-[#a00f1a] text-white font-bold text-xxs uppercase rounded cursor-pointer transition-all"
-                              >
-                                Yes, Close
-                              </button>
-                              <button
-                                onClick={() => setConfirmCloseSessionId(null)}
-                                class="py-1.5 bg-gray-200 hover:bg-gray-300 text-navy font-bold text-xxs uppercase rounded cursor-pointer transition-all"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => setConfirmCloseSessionId(activeSession.id)}
-                            disabled={actionLoading}
-                            class="w-full py-2 bg-ncc-red hover:bg-[#a00f1a] text-white font-bold text-xxs uppercase rounded-lg shadow transition-all cursor-pointer"
-                          >
-                            Close Session & Auto-Mark Absentees
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <form onSubmit={handleStartSession} class="space-y-4 text-xs text-navy font-inter">
-                        <div>
-                          <label class="block font-bold uppercase mb-1">Session Title / Topic</label>
-                          <input 
-                            type="text" 
-                            placeholder="e.g. Weekly Drill & Parade Assembly" 
-                            value={sessionTitle}
-                            onChange={(e) => setSessionTitle(e.target.value)}
-                            class="w-full px-3 py-2 border border-gray-200 rounded-lg bg-[#F8F9FA] focus:outline-none focus:border-gold"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label class="block font-bold uppercase mb-1">Session Type</label>
-                          <select 
-                            value={sessionType} 
-                            onChange={(e) => setSessionType(e.target.value)}
-                            class="w-full px-3 py-2 border border-gray-200 rounded-lg bg-[#F8F9FA] focus:outline-none focus:border-gold"
-                          >
-                            <option value="Daily Parade">Daily Parade</option>
-                            <option value="Academic Parade">Academic Parade</option>
-                            <option value="Camp">Camp Parade</option>
-                            <option value="Special Duty">Special Duty assembly</option>
-                          </select>
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={actionLoading}
-                          class="w-full py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-lg shadow-md transition-all cursor-pointer"
-                        >
-                          Start Live Scanning Session
-                        </button>
-                      </form>
-                    )}
-                  </div>
-
-                  {/* List of Previous Sessions (7 cols) */}
-                  <div class="lg:col-span-7 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm print:hidden">
-                    <h3 class="text-sm font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-3 mb-4">
-                      Conducted Attendance Sessions
-                    </h3>
-
-                    {sessions.length === 0 ? (
-                      <div class="py-12 text-center text-gray-400 italic text-xs">No previous parade logs.</div>
-                    ) : (
-                      <div class="max-h-60 overflow-y-auto space-y-3 pr-2">
-                        {sessions.map(s => (
-                          <div 
-                            key={s.id} 
-                            onClick={() => viewSessionReport(s.id)}
-                            class={`p-3 border rounded-xl flex items-center justify-between cursor-pointer transition-all ${
-                              selectedSessionId === s.id 
-                                ? 'bg-navy/5 border-navy/30' 
-                                : 'bg-[#F8F9FA] border-gray-100 hover:border-gray-300'
-                            }`}
-                          >
-                            <div>
-                              <h4 class="font-bold text-navy text-xs uppercase">{s.title}</h4>
-                              <p class="text-xxs text-gray-500 mt-1">{s.date} • {s.type}</p>
-                            </div>
-                            <div class="flex items-center space-x-2">
-                              <span class={`text-xxs px-2 py-0.5 rounded font-bold uppercase ${
-                                s.status === 'active' ? 'bg-orange-100 text-orange-700 animate-pulse' : 'bg-gray-200 text-gray-600'
-                              }`}>
-                                {s.status}
-                              </span>
-                              <ChevronRight size={14} class="text-gray-400" />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Section to render report for selected session */}
-                {selectedSessionId && (
-                  <div class="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm print:border-none print:shadow-none space-y-6">
-                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-gray-100 pb-4 print:hidden">
-                      <div>
-                        <h3 class="text-sm font-bold font-rajdhani uppercase text-navy">
-                          Detailed Attendance Roster Report
-                        </h3>
-                        <p class="text-xxs text-gray-500 mt-1">Reviewing logs for session ID: {selectedSessionId}</p>
-                      </div>
-                      <div class="flex items-center space-x-2 mt-4 sm:mt-0">
-                        <button
-                          onClick={exportSessionReportCSV}
-                          class="px-3 py-1.5 border border-gray-200 hover:border-navy text-navy font-semibold text-xxs rounded-lg flex items-center space-x-1 cursor-pointer transition-all shadow-sm"
-                        >
-                          <Download size={12} />
-                          <span>Export Excel</span>
-                        </button>
-                        <button
-                          onClick={printReport}
-                          class="px-3 py-1.5 bg-navy hover:bg-gold text-white font-semibold text-xxs rounded-lg flex items-center space-x-1 cursor-pointer transition-all shadow"
-                        >
-                          <FileText size={12} />
-                          <span>Print PDF</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Report Stats Summary */}
-                    <div class="grid grid-cols-3 gap-4 text-center max-w-md mx-auto font-rajdhani print:max-w-none print:mx-0">
-                      <div class="border border-green-200 bg-green-50/50 p-3 rounded-xl">
-                        <span class="text-xl font-bold text-green-700">
-                          {sessionReport.filter(r => r.status === 'Present').length}
-                        </span>
-                        <p class="text-xxs text-gray-500 font-inter uppercase mt-0.5">Present</p>
-                      </div>
-                      <div class="border border-red-200 bg-red-50/50 p-3 rounded-xl">
-                        <span class="text-xl font-bold text-ncc-red">
-                          {sessionReport.filter(r => r.status === 'Absent').length}
-                        </span>
-                        <p class="text-xxs text-gray-500 font-inter uppercase mt-0.5">Absent</p>
-                      </div>
-                      <div class="border border-blue-200 bg-blue-50/50 p-3 rounded-xl">
-                        <span class="text-xl font-bold text-blue-700">
-                          {sessionReport.filter(r => r.status === 'Leave').length}
-                        </span>
-                        <p class="text-xxs text-gray-500 font-inter uppercase mt-0.5">Leave</p>
-                      </div>
-                    </div>
-
-                    {/* Table View */}
-                    <div class="overflow-x-auto rounded-xl border border-gray-100">
-                      <table class="w-full text-left text-xs border-collapse">
-                        <thead class="bg-[#F8F9FA] border-b border-gray-100 font-bold uppercase text-navy font-rajdhani">
-                          <tr>
-                            <th class="p-3">Regimental Number</th>
-                            <th class="p-3">Name</th>
-                            <th class="p-3">Squad (SDS/SWS)</th>
-                            <th class="p-3">Status</th>
-                            <th class="p-3">Time Marked</th>
-                            <th class="p-3">Verification Details</th>
-                          </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100 font-inter">
-                          {sessionReport.map(r => (
-                            <tr key={r.cadetId} class="hover:bg-gray-50/20">
-                              <td class="p-3 font-bold uppercase text-navy text-xxs tracking-wider">{r.regimentalNumber}</td>
-                              <td class="p-3 font-semibold text-gray-700">{r.fullName}</td>
-                              <td class="p-3">{r.sdsSws}</td>
-                              <td class="p-3">
-                                <span class={`px-2 py-0.5 rounded text-xxs font-bold uppercase ${
-                                  r.status === 'Present' ? 'bg-green-100 text-green-700' :
-                                  r.status === 'Leave' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-ncc-red'
-                                }`}>
-                                  {r.status}
-                                </span>
-                              </td>
-                              <td class="p-3 text-xxs text-gray-500">
-                                {r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '-'}
-                              </td>
-                              <td class="p-3 text-xxs text-gray-400 italic">
-                                {r.deviceInfo || '-'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <SessionControl />
             )}
 
             {/* TAB 4: LEAVES */}

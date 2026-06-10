@@ -80,6 +80,8 @@ router.post('/register-cadet', upload.fields([
       profilePhoto: profilePhotoPath,
       facePhoto: facePhotoPath,
       faceDescriptor: faceDescriptor, // Array of 128 numbers
+      face_descriptor: faceDescriptor, // Array of 128 numbers (for compatibility)
+      face_enrolled_at: faceDescriptor ? new Date().toISOString() : null,
       enrollmentDate: cadetData.enrollmentDate || new Date().toISOString().split('T')[0],
       status: 'pending', // Starts as pending, needs admin approval
       password: passwordHash,

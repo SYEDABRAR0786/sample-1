@@ -1,249 +1,408 @@
 const express = require('express');
 const router = express.Router();
+const rateLimit = require('express-rate-limit');
+const { v4: uuidv4 } = require('uuid');
 const db = require('../database/db');
-const { verifyToken, isAdmin } = require('../middleware/auth');
+const { verifyToken: requireAuth, isAdmin } = require('../middleware/auth');
+const { generateToken, validateAndConsume } = require('../utils/tokenStore');
+const { haversineDistance } = require('../utils/haversine');
 
-// Helper to compute Euclidean distance between two vectors (128 floats)
-const getEuclideanDistance = (vec1, vec2) => {
-  if (!vec1 || !vec2 || vec1.length !== vec2.length) return 999;
-  let sum = 0;
-  for (let i = 0; i < vec1.length; i++) {
-    sum += Math.pow(vec1[i] - vec2[i], 2);
-  }
-  return Math.sqrt(sum);
-};
+// Helper to calculate Euclidean distance
+function euclidean(a, b) {
+  return Math.sqrt(a.reduce((sum, v, i) => sum + Math.pow(v - b[i], 2), 0));
+}
 
-// Admin: Create & Start Attendance Session
-router.post('/session', verifyToken, isAdmin, (req, res) => {
+// Audit log helper
+async function logAudit({ cadet_id, session_id, result, reason, distance, ip }) {
   try {
-    const { title, type } = req.body; // type: Daily Parade, Academic Parade, Camp, Special Duty
-
-    if (!title || !type) {
-      return res.status(400).json({ success: false, message: 'Title and Session Type are required' });
-    }
-
-    // Check if there is already an active session
-    const activeSession = db.findOne('sessions', { status: 'active' });
-    if (activeSession) {
-      return res.status(400).json({
-        success: false,
-        message: `Session '${activeSession.title}' is already active. Close it before starting a new one.`
-      });
-    }
-
-    const session = db.insert('sessions', {
-      title,
-      type,
-      status: 'active',
-      date: new Date().toISOString().split('T')[0],
-      createdBy: req.userId
+    const logs = db.read('audit_log') || [];
+    logs.push({
+      id: uuidv4(),
+      timestamp: new Date().toISOString(),
+      cadet_id,
+      session_id,
+      result,
+      reason,
+      distance: distance !== undefined ? parseFloat(distance.toFixed(4)) : null,
+      ip
     });
+    db.write('audit_log', logs);
+  } catch (err) {
+    console.error('Failed to write audit log:', err);
+  }
+}
 
-    db.insert('audit', {
-      adminId: req.userId,
-      action: `Started Attendance Session: ${title} (${type})`,
-      timestamp: new Date().toISOString()
-    });
-
-    res.status(201).json({ success: true, session });
-  } catch (error) {
-    console.error('Error starting session:', error);
-    res.status(500).json({ success: false, message: 'Server error starting session' });
+// Rate limiters keyed by user ID (verifyToken runs before limiter)
+const livenessLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 3,
+  keyGenerator: rateLimit.ipKeyGenerator,
+  handler: (req, res) => {
+    res.status(429).json({ success: false, message: 'Too many liveness attempts. Try again in 10 minutes.' });
   }
 });
 
-// Admin: Close Active Session & Auto-mark remaining as Absent/Leave
-router.post('/session/:id/close', verifyToken, isAdmin, (req, res) => {
-  try {
-    const { id } = req.params;
-    const session = db.findOne('sessions', { id, status: 'active' });
+const verifyLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 5,
+  keyGenerator: rateLimit.ipKeyGenerator,
+  handler: (req, res) => {
+    res.status(429).json({ success: false, message: 'Too many verification attempts. Try again in a minute.' });
+  }
+});
 
-    if (!session) {
-      return res.status(404).json({ success: false, message: 'Active session not found' });
+// POST /api/attendance/liveness-complete [requireAuth]
+router.post('/liveness-complete', requireAuth, livenessLimiter, (req, res) => {
+  try {
+    const { cadet_id } = req.body;
+
+    if (req.userId !== cadet_id) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Access Denied' });
     }
 
-    const cadets = db.find('cadets', { status: 'approved' });
-    const records = db.find('records', { sessionId: id });
-    const sessionDate = session.date;
+    const cadets = db.read('cadets');
+    const cadet = cadets.find(c => c.id === cadet_id);
+    if (!cadet) {
+      return res.status(404).json({ success: false, message: 'Cadet not found' });
+    }
 
-    let markedAbsent = 0;
-    let markedLeave = 0;
+    const token = generateToken(cadet_id);
+    res.json({ token, expires_in_seconds: 180 });
+  } catch (error) {
+    console.error('Error completing liveness check:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
 
-    cadets.forEach(cadet => {
-      // Check if cadet already marked present/absent
-      const hasRecord = records.find(r => r.cadetId === cadet.id);
-      if (!hasRecord) {
-        // Check if cadet is on approved leave on this date
-        const leaves = db.find('leaves', { cadetId: cadet.id, status: 'approved' });
-        const isOnLeave = leaves.some(leave => {
-          return sessionDate >= leave.fromDate && sessionDate <= leave.toDate;
+// POST /api/attendance/verify [requireAuth]
+router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
+  const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  const { session_id, cadet_id, descriptor, liveness_token, session_token, timestamp, cadet_lat, cadet_lng } = req.body;
+
+  try {
+    // STEP 1 - Descriptor validation
+    if (!Array.isArray(descriptor) || descriptor.length !== 128) {
+      await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor must be array of 128 floats', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
+    }
+
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    if (hasInvalidValue) {
+      await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor contains invalid floats', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Descriptor values out of bounds' });
+    }
+
+    const requestTime = new Date(timestamp).getTime();
+    if (isNaN(requestTime) || Math.abs(Date.now() - requestTime) > 60000) {
+      await logAudit({ cadet_id, session_id, result: 'replay_prevented', reason: 'Timestamp skew exceeds 60 seconds', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Request timestamp expired' });
+    }
+
+    // STEP 2 - Session gate
+    const sessions = db.read('sessions');
+    const session = sessions.find(s => s.id === session_id);
+    if (!session || session.status !== 'active' || new Date(session.expires_at).getTime() < Date.now()) {
+      await logAudit({ cadet_id, session_id, result: 'session_inactive', reason: 'Session does not exist, is closed, or expired', ip });
+      return res.status(403).json({ success: false, message: 'Invalid or expired session' });
+    }
+
+    const inputToken = (session_token || '').trim().toUpperCase();
+    const storedToken = (session.session_token || '').trim().toUpperCase();
+    if (inputToken !== storedToken) {
+      await logAudit({ cadet_id, session_id, result: 'token_mismatch', reason: 'Verbal token mismatch', ip });
+      return res.status(403).json({ success: false, message: 'Invalid or expired session' });
+    }
+
+    // STEP 2.5 - GPS Geofence check
+    if (session.geofence && session.geofence.lat && session.geofence.lng) {
+      if (cadet_lat == null || cadet_lng == null) {
+        await logAudit({ cadet_id, session_id, result: 'location_required', reason: 'Cadet did not share GPS location', ip });
+        return res.status(403).json({
+          success: false,
+          code: 'LOCATION_REQUIRED',
+          message: 'Location access is required to mark attendance. Please enable GPS and try again.'
         });
-
-        if (isOnLeave) {
-          db.insert('records', {
-            cadetId: cadet.id,
-            sessionId: id,
-            status: 'Leave',
-            timestamp: new Date().toISOString(),
-            deviceInfo: 'Auto-marked on leave'
-          });
-          markedLeave++;
-        } else {
-          db.insert('records', {
-            cadetId: cadet.id,
-            sessionId: id,
-            status: 'Absent',
-            timestamp: new Date().toISOString(),
-            deviceInfo: 'Auto-marked absent on session close'
-          });
-          markedAbsent++;
-        }
       }
-    });
 
-    // Update session status to closed
-    db.update('sessions', { id }, { status: 'closed' });
+      const distanceMetres = haversineDistance(
+        session.geofence.lat, session.geofence.lng,
+        parseFloat(cadet_lat), parseFloat(cadet_lng)
+      );
 
-    db.insert('audit', {
-      adminId: req.userId,
-      action: `Closed Attendance Session: ${session.title}. Marked ${markedAbsent} Absent, ${markedLeave} Leave.`,
-      timestamp: new Date().toISOString()
-    });
+      const allowedRadius = session.geofence.radius_meters || 20;
+
+      if (distanceMetres > allowedRadius) {
+        await logAudit({
+          cadet_id, session_id,
+          result: 'outside_geofence',
+          reason: `Cadet is ${Math.round(distanceMetres)}m away (limit: ${allowedRadius}m)`,
+          ip
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'OUTSIDE_GEOFENCE',
+          message: `You must be at the parade ground to mark attendance. You are ${Math.round(distanceMetres)} metres away (limit: ${allowedRadius}m).`,
+          distance_meters: Math.round(distanceMetres),
+          allowed_radius: allowedRadius
+        });
+      }
+    }
+
+    // STEP 3 - Liveness token
+    const liveness = validateAndConsume(liveness_token, cadet_id);
+    if (!liveness.valid) {
+      await logAudit({ cadet_id, session_id, result: 'liveness_failed', reason: liveness.reason, ip });
+      return res.status(403).json({ success: false, message: `Liveness check failed: ${liveness.reason}` });
+    }
+
+    // STEP 4 - Cadet lookup
+    const cadets = db.read('cadets');
+    const cadet = cadets.find(c => String(c.id) === String(cadet_id));
+    if (!cadet || (cadet.status !== 'active' && cadet.status !== 'approved')) {
+      await logAudit({ cadet_id, session_id, result: 'cadet_not_found', reason: 'Cadet profile not found or inactive', ip });
+      return res.status(404).json({ success: false, message: 'Cadet not found' });
+    }
+
+    // STEP 5 - Enrolled face check
+    if (!Array.isArray(cadet.face_descriptor) || cadet.face_descriptor.length !== 128) {
+      await logAudit({ cadet_id, session_id, result: 'face_not_enrolled', reason: 'No face biometric enrolled', ip });
+      return res.status(400).json({ success: false, message: 'Face not enrolled. Contact your admin.' });
+    }
+
+    // STEP 6 - Euclidean distance match
+    const distance = euclidean(descriptor, cadet.face_descriptor);
+    const THRESHOLD = 0.45;
+    if (distance >= THRESHOLD) {
+      await logAudit({ cadet_id, session_id, result: 'face_mismatch', reason: `Distance ${distance.toFixed(4)} >= threshold`, distance, ip });
+      return res.status(401).json({ success: false, message: 'Face not recognized. Ensure good lighting and face the camera directly.' });
+    }
+
+    // STEP 7 - Duplicate check
+    const records = db.read('records');
+    const isDuplicate = records.some(r => r.cadet_id === cadet_id && r.session_id === session_id);
+    if (isDuplicate) {
+      return res.status(409).json({ success: false, message: 'Attendance already marked for this session' });
+    }
+
+    // STEP 8 - Write attendance
+    const marked_at = new Date().toISOString();
+    const newRecord = {
+      id: uuidv4(),
+      cadet_id,
+      session_id,
+      marked_at,
+      method: 'face_recognition',
+      distance: parseFloat(distance.toFixed(4)),
+      ip_address: ip
+    };
+
+    records.push(newRecord);
+    db.write('records', records);
+
+    await logAudit({ cadet_id, session_id, result: 'success', distance, ip });
+
+    // Optional Non-blocking twilio notification
+    try {
+      if (cadet.mobileNumber) {
+        const { sendSMS } = require('../utils/smsService');
+        const formattedTime = new Date(marked_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        sendSMS(
+          cadet.mobileNumber,
+          `NCC: Attendance marked for ${session.title} at ${formattedTime}.`,
+          cadet.fullName
+        );
+      }
+    } catch (smsErr) {
+      console.error('Error sending attendance SMS alert:', smsErr);
+    }
 
     res.json({
       success: true,
-      message: `Session closed successfully. Marked ${markedAbsent} cadets Absent and ${markedLeave} on Leave.`
+      cadet_name: cadet.fullName,
+      rank: cadet.rank,
+      marked_at,
+      confidence_percent: Math.round((1 - distance) * 100),
+      message: 'Attendance marked successfully'
     });
   } catch (error) {
-    console.error('Error closing session:', error);
-    res.status(500).json({ success: false, message: 'Server error closing session' });
+    console.error('Error verifying attendance biometric:', error);
+    res.status(500).json({ success: false, message: 'Server error marking attendance' });
   }
 });
 
-// Get Active Session
-router.get('/session/active', verifyToken, (req, res) => {
+// POST /api/attendance/scan [requireAuth] (Fallback/Legacy scan handler)
+router.post('/scan', requireAuth, verifyLimiter, async (req, res) => {
+  const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  const { sessionId, faceDescriptor, deviceInfo } = req.body;
+  const cadet_id = req.userId;
+
   try {
-    const session = db.findOne('sessions', { status: 'active' });
-    res.json({ success: true, session });
+    // 1. Descriptor validation
+    const descriptor = faceDescriptor;
+    if (!Array.isArray(descriptor) || descriptor.length !== 128) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'invalid_request', reason: 'Scan descriptor must be array of 128 floats', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
+    }
+
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    if (hasInvalidValue) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'invalid_request', reason: 'Scan descriptor contains invalid floats', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Descriptor values out of bounds' });
+    }
+
+    // 2. Session gate
+    const sessions = db.read('sessions');
+    const session = sessions.find(s => s.id === sessionId);
+    if (!session || session.status !== 'active' || new Date(session.expires_at).getTime() < Date.now()) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'session_inactive', reason: 'Scan: Session does not exist, is closed, or expired', ip });
+      return res.status(403).json({ success: false, message: 'Invalid or expired session' });
+    }
+
+    // 3. Cadet lookup
+    const cadets = db.read('cadets');
+    const cadet = cadets.find(c => String(c.id) === String(cadet_id));
+    if (!cadet || (cadet.status !== 'active' && cadet.status !== 'approved')) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'cadet_not_found', reason: 'Scan: Cadet profile not found or inactive', ip });
+      return res.status(404).json({ success: false, message: 'Cadet not found' });
+    }
+
+    // 4. Enrolled face check
+    const enrolledDescriptor = cadet.face_descriptor || cadet.faceDescriptor;
+    if (!Array.isArray(enrolledDescriptor) || enrolledDescriptor.length !== 128) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'face_not_enrolled', reason: 'Scan: No face biometric enrolled', ip });
+      return res.status(400).json({ success: false, message: 'Face not enrolled. Contact your admin.' });
+    }
+
+    // 5. Euclidean distance match
+    const distance = euclidean(descriptor, enrolledDescriptor);
+    const THRESHOLD = 0.45;
+    if (distance >= THRESHOLD) {
+      await logAudit({ cadet_id, session_id: sessionId, result: 'face_mismatch', reason: `Scan: Distance ${distance.toFixed(4)} >= threshold`, distance, ip });
+      return res.status(401).json({ success: false, message: 'Face not recognized. Ensure good lighting and face the camera directly.' });
+    }
+
+    // 6. Duplicate check
+    const records = db.read('records');
+    const isDuplicate = records.some(r => (r.cadet_id === cadet_id || r.cadetId === cadet_id) && (r.session_id === sessionId || r.sessionId === sessionId));
+    if (isDuplicate) {
+      return res.status(409).json({ success: false, message: 'Attendance already marked for this session' });
+    }
+
+    // 7. Write attendance
+    const marked_at = new Date().toISOString();
+    const newRecord = {
+      id: uuidv4(),
+      cadet_id,
+      session_id: sessionId,
+      marked_at,
+      method: 'face_recognition',
+      distance: parseFloat(distance.toFixed(4)),
+      ip_address: ip,
+      deviceInfo: deviceInfo || 'Unknown'
+    };
+
+    records.push(newRecord);
+    db.write('records', records);
+
+    await logAudit({ cadet_id, session_id: sessionId, result: 'success', distance, ip });
+
+    // Optional Non-blocking twilio notification
+    try {
+      if (cadet.mobileNumber) {
+        const { sendSMS } = require('../utils/smsService');
+        const formattedTime = new Date(marked_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        sendSMS(
+          cadet.mobileNumber,
+          `NCC: Attendance marked for ${session.title} at ${formattedTime}.`,
+          cadet.fullName
+        );
+      }
+    } catch (smsErr) {
+      console.error('Error sending attendance SMS alert:', smsErr);
+    }
+
+    res.json({
+      success: true,
+      cadet_name: cadet.fullName,
+      rank: cadet.rank,
+      marked_at,
+      confidence_percent: Math.round((1 - distance) * 100),
+      message: 'Attendance marked successfully'
+    });
+  } catch (error) {
+    console.error('Error verifying attendance scan:', error);
+    res.status(500).json({ success: false, message: 'Server error marking attendance' });
+  }
+});
+
+// GET /api/attendance/session/active [requireAuth]
+router.get('/session/active', requireAuth, (req, res) => {
+  try {
+    const sessions = db.read('sessions');
+    const now = Date.now();
+    const activeSession = sessions.find(s => s.status === 'active' && new Date(s.expires_at).getTime() > now);
+    res.json({ success: true, session: activeSession || null });
   } catch (error) {
     console.error('Error fetching active session:', error);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
 
-// Get All Sessions
-router.get('/sessions', verifyToken, (req, res) => {
+// GET /api/attendance/sessions [requireAuth]
+router.get('/sessions', requireAuth, (req, res) => {
   try {
     const sessions = db.read('sessions');
-    res.json({ success: true, sessions: sessions.reverse() });
+    res.json({ success: true, sessions: [...sessions].reverse() });
   } catch (error) {
     console.error('Error fetching sessions:', error);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
 
-// Cadet: Smart Face Recognition Scan Endpoint
-router.post('/scan', verifyToken, (req, res) => {
-  try {
-    const { sessionId, faceDescriptor, deviceInfo, livenessVerified } = req.body;
-
-    if (!sessionId || !faceDescriptor) {
-      return res.status(400).json({ success: false, message: 'Session ID and face descriptor are required' });
-    }
-
-    // 1. Verify session is active
-    const session = db.findOne('sessions', { id: sessionId, status: 'active' });
-    if (!session) {
-      return res.status(400).json({ success: false, message: 'Attendance scan rejected: Session is not active' });
-    }
-
-    // 2. Ensure cadet is approved
-    const cadet = db.findOne('cadets', { id: req.userId, status: 'approved' });
-    if (!cadet) {
-      return res.status(403).json({ success: false, message: 'Profile pending approval. Cannot mark attendance.' });
-    }
-
-    // 3. Ensure liveness detection passed
-    if (!livenessVerified) {
-      // Log suspicious attempt: liveness failed
-      db.insert('audit', {
-        action: `SUSPICIOUS ATTEMPT: Liveness detection failed for Cadet ${cadet.fullName} (${cadet.regimentalNumber})`,
-        deviceInfo: deviceInfo || 'Unknown Device',
-        timestamp: new Date().toISOString(),
-        isSuspicious: true
-      });
-      return res.status(400).json({ success: false, message: 'Liveness detection failed! Please blink to confirm.' });
-    }
-
-    // 4. Anti-Fraud: check if already marked
-    const existingRecord = db.findOne('records', { sessionId, cadetId: cadet.id });
-    if (existingRecord) {
-      return res.status(400).json({ success: false, message: 'Attendance already marked for this session' });
-    }
-
-    // 5. Match Face Descriptor (Euclidean Distance check)
-    if (!cadet.faceDescriptor) {
-      return res.status(400).json({ success: false, message: 'No registered face descriptor found for your profile. Please contact Admin.' });
-    }
-
-    const distance = getEuclideanDistance(faceDescriptor, cadet.faceDescriptor);
-    const MATCH_THRESHOLD = 0.55; // Lower is a stricter match
-
-    if (distance > MATCH_THRESHOLD) {
-      // Log suspicious attempt: face mismatched
-      db.insert('audit', {
-        action: `SUSPICIOUS ATTEMPT: Face mismatch (Distance: ${distance.toFixed(3)}) for Cadet ${cadet.fullName} (${cadet.regimentalNumber})`,
-        deviceInfo: deviceInfo || 'Unknown Device',
-        timestamp: new Date().toISOString(),
-        isSuspicious: true
-      });
-      return res.status(400).json({ success: false, message: 'Face not recognized. Please position your face clearly.' });
-    }
-
-    // 6. Record Attendance
-    const newRecord = db.insert('records', {
-      cadetId: cadet.id,
-      sessionId,
-      status: 'Present',
-      timestamp: new Date().toISOString(),
-      deviceInfo: deviceInfo || 'Unknown Device',
-      matchDistance: distance
-    });
-
-    res.json({
-      success: true,
-      message: `Welcome, ${cadet.fullName}. Attendance marked as Present successfully!`,
-      record: newRecord
-    });
-  } catch (error) {
-    console.error('Error during face scan:', error);
-    res.status(500).json({ success: false, message: 'Server error during attendance scanning' });
-  }
-});
-
-// Admin: Get Detailed Session Report
-router.get('/session/:id/report', verifyToken, (req, res) => {
+// GET /api/attendance/session/:id/report [requireAuth]
+router.get('/session/:id/report', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
-    const session = db.findOne('sessions', { id });
+    const sessions = db.read('sessions');
+    const session = sessions.find(s => s.id === id);
     if (!session) {
       return res.status(404).json({ success: false, message: 'Session not found' });
     }
 
-    const records = db.find('records', { sessionId: id });
-    const cadets = db.find('cadets', { status: 'approved' });
+    const records = db.read('records');
+    const cadets = db.read('cadets').filter(c => c.status === 'approved');
+    const leaves = db.read('leaves') || [];
+    const sessionDate = new Date(session.launched_at).toISOString().split('T')[0];
 
     const report = cadets.map(cadet => {
-      const record = records.find(r => r.cadetId === cadet.id);
+      const record = records.find(r => (r.cadet_id === cadet.id || r.cadetId === cadet.id) && (r.session_id === id || r.sessionId === id));
+      
+      let status = 'Absent';
+      if (record) {
+        status = record.status || 'Present';
+      } else if (session.status === 'active') {
+        status = 'Pending Scan';
+      } else {
+        const onLeave = leaves.some(l => 
+          l.cadetId === cadet.id && 
+          l.status === 'approved' && 
+          sessionDate >= l.fromDate && 
+          sessionDate <= l.toDate
+        );
+        if (onLeave) {
+          status = 'Leave';
+        }
+      }
+
       return {
         cadetId: cadet.id,
         fullName: cadet.fullName,
         regimentalNumber: cadet.regimentalNumber,
         rank: cadet.rank,
         sdsSws: cadet.sdsSws,
-        status: record ? record.status : (session.status === 'active' ? 'Pending Scan' : 'Absent'),
-        timestamp: record ? record.timestamp : null,
-        deviceInfo: record ? record.deviceInfo : null
+        status,
+        timestamp: record ? (record.marked_at || record.timestamp) : null,
+        deviceInfo: record ? (record.deviceInfo || record.ip_address || 'Unknown') : null
       };
     });
 
@@ -258,32 +417,54 @@ router.get('/session/:id/report', verifyToken, (req, res) => {
   }
 });
 
-// Cadet: Get Own Attendance Summary & History
-router.get('/history/my', verifyToken, (req, res) => {
+// GET /api/attendance/history/my [requireAuth]
+router.get('/history/my', requireAuth, (req, res) => {
   try {
-    const records = db.find('records', { cadetId: req.userId });
-    const sessions = db.read('sessions');
+    const records = db.read('records') || [];
+    const cadetRecords = records.filter(r => r.cadet_id === req.userId || r.cadetId === req.userId);
+    const sessions = db.read('sessions') || [];
+    const leaves = db.read('leaves') || [];
 
-    const history = records.map(record => {
-      const session = sessions.find(s => s.id === record.sessionId);
+    const closedSessions = sessions.filter(s => s.status === 'closed');
+
+    const history = closedSessions.map(session => {
+      const record = cadetRecords.find(r => (r.session_id === session.id || r.sessionId === session.id));
+      
+      let status = 'Absent';
+      let timestamp = null;
+      
+      if (record) {
+        status = record.status || 'Present';
+        timestamp = record.marked_at || record.timestamp;
+      } else {
+        const sessionDate = new Date(session.launched_at).toISOString().split('T')[0];
+        const onLeave = leaves.some(l => 
+          l.cadetId === req.userId && 
+          l.status === 'approved' && 
+          sessionDate >= l.fromDate && 
+          sessionDate <= l.toDate
+        );
+        if (onLeave) {
+          status = 'Leave';
+        }
+      }
+
       return {
-        id: record.id,
-        sessionTitle: session ? session.title : 'Deleted Session',
-        sessionType: session ? session.type : 'N/A',
-        date: session ? session.date : 'N/A',
-        status: record.status,
-        timestamp: record.timestamp
+        id: record ? record.id : `${session.id}-${req.userId}`,
+        sessionTitle: session.title,
+        sessionType: session.type || 'Parade',
+        date: session.date || new Date(session.launched_at).toLocaleDateString(),
+        status,
+        timestamp
       };
     });
 
-    // Calculate percentages
-    const totalSessions = sessions.filter(s => s.status === 'closed').length;
-    const presentCount = records.filter(r => r.status === 'Present').length;
-    const leaveCount = records.filter(r => r.status === 'Leave').length;
-    
-    // Leaves act as excused (either counted as present or excluded from denominator)
-    // Here we count Present + Leave out of total sessions, or handle it as Present/Total
-    const attendancePercentage = totalSessions > 0 
+    const totalSessions = closedSessions.length;
+    const presentCount = history.filter(h => h.status === 'Present').length;
+    const leaveCount = history.filter(h => h.status === 'Leave').length;
+    const absentCount = history.filter(h => h.status === 'Absent').length;
+
+    const attendancePercentage = totalSessions > 0
       ? (((presentCount + leaveCount) / totalSessions) * 100).toFixed(1)
       : '100.0';
 
@@ -292,7 +473,7 @@ router.get('/history/my', verifyToken, (req, res) => {
       attendancePercentage,
       presentCount,
       leaveCount,
-      absentCount: totalSessions - presentCount - leaveCount,
+      absentCount,
       totalSessions,
       history: history.reverse()
     });
@@ -302,20 +483,23 @@ router.get('/history/my', verifyToken, (req, res) => {
   }
 });
 
-// Admin: Filtered Attendance Records List
-router.get('/history/all', verifyToken, isAdmin, (req, res) => {
+// GET /api/attendance/history/all [requireAuth, isAdmin]
+router.get('/history/all', requireAuth, isAdmin, (req, res) => {
   try {
     const { date, sessionType, sdsSws, cadetId } = req.query;
 
-    const records = db.read('records');
-    const sessions = db.read('sessions');
-    const cadets = db.read('cadets');
+    const records = db.read('records') || [];
+    const sessions = db.read('sessions') || [];
+    const cadets = db.read('cadets') || [];
 
     let filteredReport = [];
 
     records.forEach(r => {
-      const session = sessions.find(s => s.id === r.sessionId);
-      const cadet = cadets.find(c => c.id === r.cadetId);
+      const sId = r.session_id || r.sessionId;
+      const cId = r.cadet_id || r.cadetId;
+
+      const session = sessions.find(s => s.id === sId);
+      const cadet = cadets.find(c => c.id === cId);
 
       if (!session || !cadet) return;
 
@@ -331,11 +515,11 @@ router.get('/history/all', verifyToken, isAdmin, (req, res) => {
         regimentalNumber: cadet.regimentalNumber,
         sdsSws: cadet.sdsSws,
         sessionTitle: session.title,
-        sessionType: session.type,
-        date: session.date,
-        status: r.status,
-        timestamp: r.timestamp,
-        deviceInfo: r.deviceInfo
+        sessionType: session.type || 'Parade',
+        date: session.date || new Date(session.launched_at).toLocaleDateString(),
+        status: r.status || 'Present',
+        timestamp: r.marked_at || r.timestamp,
+        deviceInfo: r.deviceInfo || r.ip_address || 'Unknown'
       });
     });
 

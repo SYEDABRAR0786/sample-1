@@ -83,6 +83,32 @@ router.get('/all', verifyToken, isAdmin, (req, res) => {
   }
 });
 
+// Admin: Get All Camps alias (to match frontend api.get('/camps'))
+router.get('/', verifyToken, isAdmin, (req, res) => {
+  try {
+    const camps = db.read('camps');
+    const cadets = db.read('cadets');
+
+    // Enrich camp selections with cadet details
+    const enrichedCamps = camps.map(camp => {
+      const selectedCadets = (camp.selectedCadetIds || []).map(id => {
+        const cadet = cadets.find(c => c.id === id);
+        return cadet ? { id: cadet.id, fullName: cadet.fullName, regimentalNumber: cadet.regimentalNumber } : null;
+      }).filter(Boolean);
+
+      return {
+        ...camp,
+        selectedCadets
+      };
+    });
+
+    res.json({ success: true, camps: enrichedCamps.reverse() });
+  } catch (error) {
+    console.error('Error loading camps:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 // Cadet: Get Selected Camps
 router.get('/my', verifyToken, (req, res) => {
   try {

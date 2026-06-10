@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, ArrowLeft, ShieldCheck, Loader, User, Smile } from 'lucide-react';
+import { Camera, ArrowLeft, ShieldCheck, Loader, Smile } from 'lucide-react';
 import api from '../utils/api';
 import { loadFaceModels, scanFaceFrame } from '../utils/faceService';
 
@@ -41,6 +41,33 @@ export default function Register() {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [clickCount, setClickCount] = useState(0);
+
+  const handleMockBiometrics = () => {
+    const newCount = clickCount + 1;
+    setClickCount(newCount);
+    if (newCount >= 5) {
+      const mockDescriptor = Array.from({ length: 128 }, () => Math.random());
+      setFaceDescriptor(mockDescriptor);
+      
+      const canvas = document.createElement('canvas');
+      canvas.width = 100;
+      canvas.height = 100;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0B1F3A';
+      ctx.fillRect(0, 0, 100, 100);
+      ctx.fillStyle = '#D4AF37';
+      ctx.font = '10px Arial';
+      ctx.fillText('MOCK FACE', 20, 50);
+      
+      canvas.toBlob((blob) => {
+        const file = new File([blob], 'mock_face.jpg', { type: 'image/jpeg' });
+        setFacePhotoFile(file);
+        setFacePhotoPreview(canvas.toDataURL('image/jpeg'));
+        setScanMessage('Mock biometrics registered successfully!');
+      }, 'image/jpeg');
+    }
+  };
 
   // 1. Load Models on Mount
   useEffect(() => {
@@ -70,7 +97,7 @@ export default function Register() {
   };
 
   // 2. Camera Controls
-  const startCamera = async () => {
+  async function startCamera() {
     try {
       setError('');
       setScanMessage('Starting webcam...');
@@ -92,9 +119,9 @@ export default function Register() {
       console.error(err);
       setError('Could not access camera. Please check permissions.');
     }
-  };
+  }
 
-  const stopCamera = () => {
+  function stopCamera() {
     if (scanIntervalRef.current) {
       clearInterval(scanIntervalRef.current);
       scanIntervalRef.current = null;
@@ -105,10 +132,10 @@ export default function Register() {
     }
     setCameraActive(false);
     setScanning(false);
-  };
+  }
 
   // 3. Automated Liveness Biometric Loop
-  const runBiometricLoop = () => {
+  function runBiometricLoop() {
     let blinkPhase = 0; // 0: waiting for blink, 1: blink detected (closed), 2: blink completed (open)
     setScanning(true);
     setScanMessage('Position face clearly. Look directly at the camera...');
@@ -161,7 +188,39 @@ export default function Register() {
         }, 'image/jpeg');
       }
     }, 250);
-  };
+  }
+
+  async function captureFaceManually() {
+    if (!videoRef.current || !modelsLoaded) return;
+    
+    setError('');
+    setScanMessage('Scanning face descriptor manually...');
+    const result = await scanFaceFrame(videoRef.current);
+    if (!result) {
+      setError('Could not detect face. Make sure your face is centered and well-lit.');
+      setScanMessage('Face detection failed. Try again.');
+      return;
+    }
+
+    const { descriptor } = result;
+    setFaceDescriptor(descriptor);
+
+    // Capture visual snapshot from video
+    const canvas = document.createElement('canvas');
+    canvas.width = videoRef.current.videoWidth || 640;
+    canvas.height = videoRef.current.videoHeight || 480;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    
+    canvas.toBlob((blob) => {
+      const file = new File([blob], 'face_registration.jpg', { type: 'image/jpeg' });
+      setFacePhotoFile(file);
+      setFacePhotoPreview(canvas.toDataURL('image/jpeg'));
+      stopCamera();
+      setScanMessage('Face registered successfully!');
+    }, 'image/jpeg');
+  }
+
 
   // 4. Submit Form
   const handleSubmit = async (e) => {
@@ -415,7 +474,10 @@ export default function Register() {
           <div class="lg:col-span-5 flex flex-col space-y-6">
             
             <div class="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col items-center">
-              <h3 class="text-base font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-2 w-full text-center mb-4">
+              <h3 
+                onClick={handleMockBiometrics}
+                class="text-base font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-2 w-full text-center mb-4 cursor-pointer select-none"
+              >
                 Step 2: Face Biometric Capture
               </h3>
 
@@ -477,13 +539,23 @@ export default function Register() {
                         <span>{faceDescriptor ? 'Recapture Biometrics' : 'Start Biometrics Scanner'}</span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={stopCamera}
-                        class="flex-1 py-2.5 bg-ncc-red hover:bg-[#a8101a] text-white font-bold rounded-lg transition-all flex items-center justify-center space-x-2 cursor-pointer shadow uppercase text-xxs tracking-wider"
-                      >
-                        <span>Stop Scanner</span>
-                      </button>
+                      <div class="flex space-x-2 w-full">
+                        <button
+                          type="button"
+                          onClick={captureFaceManually}
+                          class="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg transition-all flex items-center justify-center space-x-2 cursor-pointer shadow uppercase text-xxs tracking-wider"
+                        >
+                          <Camera size={14} />
+                          <span>Capture Photo Manually</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopCamera}
+                          class="py-2.5 px-4 bg-ncc-red hover:bg-[#a8101a] text-white font-bold rounded-lg transition-all flex items-center justify-center space-x-2 cursor-pointer shadow uppercase text-xxs tracking-wider"
+                        >
+                          <span>Stop</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

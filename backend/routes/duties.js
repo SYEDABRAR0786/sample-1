@@ -84,6 +84,32 @@ router.get('/all', verifyToken, isAdmin, (req, res) => {
   }
 });
 
+// Admin: Get All Duties alias (to match frontend api.get('/duties'))
+router.get('/', verifyToken, isAdmin, (req, res) => {
+  try {
+    const duties = db.read('duties');
+    const cadets = db.read('cadets');
+    
+    // Enrich duties with cadet names
+    const enrichedDuties = duties.map(duty => {
+      const assignedCadets = (duty.assignedCadetIds || []).map(id => {
+        const cadet = cadets.find(c => c.id === id);
+        return cadet ? { id: cadet.id, fullName: cadet.fullName, regimentalNumber: cadet.regimentalNumber } : null;
+      }).filter(Boolean);
+
+      return {
+        ...duty,
+        assignedCadets
+      };
+    });
+
+    res.json({ success: true, duties: enrichedDuties.reverse() });
+  } catch (error) {
+    console.error('Error fetching duties:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 // Cadet: Get Assigned Duties
 router.get('/my', verifyToken, (req, res) => {
   try {

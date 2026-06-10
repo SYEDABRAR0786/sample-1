@@ -7,7 +7,7 @@ const db = require('./database/db');
 const { verifyToken, isAdmin } = require('./middleware/auth');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = 5001; // forced port to avoid conflict
 
 // Enable CORS
 app.use(cors());
@@ -29,6 +29,7 @@ if (!fs.existsSync(uploadsPath)) {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/cadets', require('./routes/cadets'));
 app.use('/api/attendance', require('./routes/attendance'));
+app.use('/api/session', require('./routes/session'));
 app.use('/api/leaves', require('./routes/leaves'));
 app.use('/api/duties', require('./routes/duties'));
 app.use('/api/camps', require('./routes/camps'));

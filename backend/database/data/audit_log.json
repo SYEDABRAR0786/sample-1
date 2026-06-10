@@ -1,0 +1,31 @@
+[
+  {
+    "id": "8dbd029e-4b45-437a-9aac-3a66d317d019",
+    "timestamp": "2026-06-07T06:34:29.250Z",
+    "cadet_id": "1",
+    "session_id": "216099fb-6fd8-4f4c-aa65-ede39b5c0f48",
+    "result": "cadet_not_found",
+    "reason": "Cadet profile not found or inactive",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "289cd4c1-145a-48c5-af3b-0be0a8a2c654",
+    "timestamp": "2026-06-07T06:35:24.923Z",
+    "cadet_id": "1",
+    "session_id": "edd59f59-ee78-488f-8d95-644c9bae32e4",
+    "result": "cadet_not_found",
+    "reason": "Cadet profile not found or inactive",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "56cd37bc-49fe-4716-ba44-9c00de147434",
+    "timestamp": "2026-06-07T06:35:47.804Z",
+    "cadet_id": "1",
+    "session_id": "df66b47a-b8a0-499b-865c-5174966667c9",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  }
+]

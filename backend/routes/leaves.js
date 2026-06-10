@@ -79,6 +79,23 @@ router.get('/all', verifyToken, isAdmin, (req, res) => {
   }
 });
 
+// Admin: Get All Leaves alias (to match frontend api.get('/leaves'))
+router.get('/', verifyToken, isAdmin, (req, res) => {
+  try {
+    const { status } = req.query;
+    let leaves = db.read('leaves');
+
+    if (status) {
+      leaves = leaves.filter(l => l.status === status);
+    }
+
+    res.json({ success: true, leaves: leaves.reverse() });
+  } catch (error) {
+    console.error('Error loading all leaves:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 // Admin: Approve or Reject Leave
 router.put('/:id/status', verifyToken, isAdmin, (req, res) => {
   try {

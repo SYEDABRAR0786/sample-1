@@ -144,7 +144,10 @@ router.put('/:id', verifyToken, (req, res) => {
       // If updating face descriptor (e.g. re-registering face)
       if (updateData.faceDescriptor) {
         try {
-          allowedUpdates.faceDescriptor = JSON.parse(updateData.faceDescriptor);
+          const desc = JSON.parse(updateData.faceDescriptor);
+          allowedUpdates.faceDescriptor = desc;
+          allowedUpdates.face_descriptor = desc;
+          allowedUpdates.face_enrolled_at = new Date().toISOString();
         } catch (_) {}
       }
     }
@@ -175,6 +178,48 @@ router.delete('/:id', verifyToken, isAdmin, (req, res) => {
   } catch (error) {
     console.error('Error deleting cadet:', error);
     res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// POST /api/cadets/:cadetId/enroll-face [requireAuth]
+// Only allowed if req.userRole==='admin' OR req.userId===cadetId
+router.post('/:cadetId/enroll-face', verifyToken, (req, res) => {
+  try {
+    const { cadetId } = req.params;
+    const { descriptor } = req.body;
+
+    if (req.userRole !== 'admin' && req.userId !== cadetId) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Access Denied' });
+    }
+
+    if (!Array.isArray(descriptor) || descriptor.length !== 128) {
+      return res.status(400).json({ success: false, message: 'Invalid face descriptor format' });
+    }
+
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    if (hasInvalidValue) {
+      return res.status(400).json({ success: false, message: 'Invalid face descriptor values' });
+    }
+
+    const cadets = db.read('cadets');
+    const cadetIdx = cadets.findIndex(c => c.id === cadetId);
+    if (cadetIdx === -1) {
+      return res.status(404).json({ success: false, message: 'Cadet not found' });
+    }
+
+    // Save under face_descriptor to match prompt spec
+    cadets[cadetIdx].face_descriptor = descriptor;
+    cadets[cadetIdx].faceDescriptor = descriptor;
+    cadets[cadetIdx].face_enrolled_at = new Date().toISOString();
+    
+    db.write('cadets', cadets);
+
+    logAction(req.userId || cadetId, `Enrolled face biometric for Cadet ${cadets[cadetIdx].fullName}`);
+
+    res.json({ success: true, message: 'Face biometric enrolled successfully' });
+  } catch (error) {
+    console.error('Error enrolling face biometric:', error);
+    res.status(500).json({ success: false, message: 'Server error enrolling face biometric' });
   }
 });
 

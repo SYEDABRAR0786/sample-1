@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   User, Calendar, FileText, CheckSquare, Bell, LogOut,
-  ShieldAlert, Camera, CheckCircle, Clock, Smile, Award, Mail, Phone, Download, ArrowRight, Loader
+  ShieldAlert, Camera, Clock, Smile, Award, Download, ArrowRight, Loader
 } from 'lucide-react';
 import api, { BACKEND_URL } from '../utils/api';
-import { loadFaceModels, scanFaceFrame } from '../utils/faceService';
+import AttendanceScan from './cadet/AttendanceScan';
+import FaceEnrollment from '../components/attendance/FaceEnrollment';
 
 const formatBranchAndYear = (branch, year) => {
   if (!branch) return '';
   const b = branch.trim().toLowerCase();
-  let shortcut = branch.trim();
+  let shortcut;
 
   if (b.includes('computer') || b.includes('cse')) {
     shortcut = 'CSE';
@@ -28,7 +29,7 @@ const formatBranchAndYear = (branch, year) => {
     shortcut = branch.toUpperCase();
   }
 
-  let yearStr = '';
+  let yearStr;
   const y = String(year).trim();
   if (y === '1') yearStr = '1st Year';
   else if (y === '2') yearStr = '2nd Year';
@@ -46,7 +47,10 @@ export default function CadetDashboard() {
   const scanIntervalRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('overview');
-  const [cadetUser, setCadetUser] = useState(null);
+  const [cadetUser] = useState(() => {
+    const userStr = localStorage.getItem('ncc_user');
+    return userStr ? JSON.parse(userStr) : null;
+  });
   const [cadetProfile, setCadetProfile] = useState(null);
 
   // States for stats and lists
@@ -83,32 +87,27 @@ export default function CadetDashboard() {
 
   // 1. Initial Load & Auth check
   useEffect(() => {
-    const userStr = localStorage.getItem('ncc_user');
     const token = localStorage.getItem('ncc_token');
 
-    if (!token || !userStr) {
+    if (!token || !cadetUser) {
       navigate('/login');
       return;
     }
 
-    const parsedUser = JSON.parse(userStr);
-    if (parsedUser.role !== 'cadet') {
+    if (cadetUser.role !== 'cadet') {
       navigate('/login');
       return;
     }
 
-    setCadetUser(parsedUser);
-    loadCadetData(parsedUser.id);
+    loadCadetData(cadetUser.id);
 
-    // Pre-load face recognition models in background
-    loadFaceModels()
-      .then(() => setModelsLoaded(true))
-      .catch(err => console.error('Error preloading face models:', err));
+    // Pre-load face recognition models in background (handled by components now)
+    setModelsLoaded(true);
 
     return () => stopScanner();
-  }, [navigate]);
+  }, [navigate, cadetUser]);
 
-  const loadCadetData = async (id) => {
+  async function loadCadetData(id) {
     setLoading(true);
     setError('');
     try {
@@ -137,7 +136,7 @@ export default function CadetDashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleLogout = () => {
     stopScanner();
@@ -179,7 +178,7 @@ export default function CadetDashboard() {
   };
 
   // 3. Attendance Smart Face Scanner & Blink Liveness Check
-  const startScanner = async () => {
+  async function startScanner() {
     try {
       setError('');
       setScannerStatus('Starting webcam...');
@@ -200,9 +199,9 @@ export default function CadetDashboard() {
       console.error(err);
       setError('Could not access camera. Please confirm device permissions.');
     }
-  };
+  }
 
-  const stopScanner = () => {
+  function stopScanner() {
     if (scanIntervalRef.current) {
       clearInterval(scanIntervalRef.current);
       scanIntervalRef.current = null;
@@ -213,11 +212,10 @@ export default function CadetDashboard() {
     }
     setCameraActive(false);
     setScanning(false);
-  };
+  }
 
-  const runBiometricLoop = () => {
+  function runBiometricLoop() {
     let blinkPhase = 0; // 0: eye open, 1: eye closed (blink detected), 2: eye open again (blink complete)
-    let consecutiveFramesCount = 0;
 
     scanIntervalRef.current = setInterval(async () => {
       if (!videoRef.current || !modelsLoaded) return;
@@ -257,9 +255,29 @@ export default function CadetDashboard() {
         submitAttendance(descriptor);
       }
     }, 200);
-  };
+  }
 
-  const submitAttendance = async (descriptor) => {
+  async function captureFaceManually() {
+    if (!videoRef.current || !modelsLoaded) return;
+    
+    setError('');
+    setScannerStatus('Scanning face descriptor manually...');
+    const result = await scanFaceFrame(videoRef.current);
+    if (!result) {
+      setError('Could not detect face. Make sure your face is centered and well-lit.');
+      setScannerStatus('Face detection failed. Try again.');
+      return;
+    }
+
+    const { descriptor } = result;
+    setLivenessState(3);
+    setEyeBlinked(true);
+    setScanProgress('Biometric captured manually! Mark attendance.');
+    stopScanner();
+    submitAttendance(descriptor);
+  }
+
+  async function submitAttendance(descriptor) {
     setActionLoading(true);
     setError('');
     setSuccess('');
@@ -281,7 +299,7 @@ export default function CadetDashboard() {
     } finally {
       setActionLoading(false);
     }
-  };
+  }
 
   const printIDCard = () => {
     window.print();
@@ -447,6 +465,17 @@ export default function CadetDashboard() {
             {activeTab === 'overview' && (
               <div class="space-y-8">
                 
+                {/* Face Enrollment Prompt if not enrolled */}
+                {cadetProfile && (!Array.isArray(cadetProfile.face_descriptor) || cadetProfile.face_descriptor.length !== 128) && (
+                  <div className="flex justify-center w-full">
+                    <FaceEnrollment 
+                      cadetId={cadetProfile.id} 
+                      cadetName={cadetProfile.fullName} 
+                      onSuccess={() => loadCadetData(cadetUser.id)} 
+                    />
+                  </div>
+                )}
+
                 {/* Visual stats and digital ID card grid */}
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                   
@@ -648,148 +677,7 @@ export default function CadetDashboard() {
 
             {/* TAB 2: ATTENDANCE SCANNER */}
             {activeTab === 'attendance' && (
-              <div class="space-y-6">
-                <h3 class="text-sm font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-3 mb-4">
-                  Live Smart Biometric Scanner
-                </h3>
-
-                {activeSession ? (
-                  <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                    
-                    {/* Left: Active session details & scanner screen (7 cols) */}
-                    <div class="lg:col-span-7 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col items-center">
-                      <div class="w-full flex items-center justify-between bg-[#F8F9FA] p-4 rounded-xl border border-gray-100 mb-6 text-xxs font-inter">
-                        <div>
-                          <h4 class="font-bold text-navy uppercase text-xs">Active Session: {activeSession.title}</h4>
-                          <span class="text-gray-400 block mt-1">Conducted on {activeSession.date} ({activeSession.type})</span>
-                        </div>
-                        <span class="bg-ncc-red text-white font-bold px-2 py-0.5 rounded-full animate-pulse">
-                          LIVE RUNNING
-                        </span>
-                      </div>
-
-                      {!modelsLoaded ? (
-                        <div class="py-16 flex flex-col items-center space-y-3">
-                          <Loader size={36} class="animate-spin text-gold" />
-                          <p class="text-xxs text-gray-500 font-semibold uppercase animate-pulse font-inter">
-                            Loading camera biometric models...
-                          </p>
-                        </div>
-                      ) : (
-                        <div class="w-full flex flex-col items-center">
-                          {/* Circular Camera Preview */}
-                          <div class="relative w-56 h-56 rounded-full overflow-hidden border-4 border-gold shadow-lg bg-navy flex items-center justify-center mx-auto aspect-square mb-4">
-                            <video 
-                              ref={videoRef}
-                              autoPlay 
-                              playsInline
-                              muted
-                              class={`w-full h-full object-cover transform -scale-x-100 ${cameraActive ? 'block' : 'hidden'}`}
-                            />
-
-                            {!cameraActive && (
-                              <div class="text-center p-6 text-gray-400">
-                                <Smile size={48} class="mx-auto mb-2 text-gray-300" />
-                                <p class="text-xxs uppercase tracking-wider font-bold">Biometric Standby</p>
-                              </div>
-                            )}
-
-                            {/* Scan effect bar */}
-                            {scanning && (
-                              <div class="absolute inset-x-0 h-1 bg-gold animate-bounce opacity-80"></div>
-                            )}
-                          </div>
-
-                          <p class={`text-xxs font-semibold text-center mt-4 p-2 rounded w-full max-w-md font-inter ${
-                            cameraActive ? 'bg-orange-50 text-orange-700' : 'bg-gray-50 text-navy'
-                          }`}>
-                            Status: {scannerStatus}
-                          </p>
-
-                          {/* Instructions print statement */}
-                          {cameraActive && (
-                            <p class="text-xs font-bold text-center mt-2 text-navy animate-pulse uppercase tracking-wider font-rajdhani">
-                              {scanProgress}
-                            </p>
-                          )}
-
-                          <div class="mt-4 w-full max-w-md flex space-x-2">
-                            {!cameraActive ? (
-                              <button
-                                onClick={startScanner}
-                                disabled={actionLoading}
-                                class="flex-1 py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-lg transition-all shadow cursor-pointer flex items-center justify-center space-x-2"
-                              >
-                                <Camera size={14} />
-                                <span>Initialize Face scan</span>
-                              </button>
-                            ) : (
-                              <button
-                                onClick={stopScanner}
-                                class="flex-1 py-2.5 bg-ncc-red hover:bg-[#9a0f18] text-white font-bold text-xxs uppercase rounded-lg transition-all shadow cursor-pointer flex items-center justify-center space-x-2"
-                              >
-                                <span>Stop Camera</span>
-                              </button>
-                            )}
-                          </div>
-
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right: Anti-fraud & Liveness criteria status (5 cols) */}
-                    <div class="lg:col-span-5 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6 font-inter text-xs text-navy">
-                      <h4 class="font-bold font-rajdhani uppercase text-navy border-b border-gray-100 pb-2">
-                        Anti-Fraud Security Diagnostics
-                      </h4>
-
-                      <div class="space-y-4">
-                        {/* 1. Blink verification */}
-                        <div class="flex items-start justify-between p-3 rounded-xl border border-gray-100 bg-[#F8F9FA]">
-                          <div>
-                            <span class="font-bold block text-xxs uppercase">1. Liveness Check (Blink)</span>
-                            <p class="text-[10px] text-gray-500 mt-0.5 leading-normal">
-                              Detect eye aspect ratio shift down (closed) and up (open) to prove liveness.
-                            </p>
-                          </div>
-                          <span class={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
-                            eyeBlinked ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
-                          }`}>
-                            {eyeBlinked ? 'VERIFIED' : 'PENDING'}
-                          </span>
-                        </div>
-
-                        {/* 2. State tracker */}
-                        <div class="p-3 rounded-xl border border-gray-100 bg-[#F8F9FA] space-y-2">
-                          <span class="font-bold block text-xxs uppercase">Biometric Scan Stage</span>
-                          <div class="flex justify-between items-center text-[10px] font-semibold">
-                            <span class={livenessState >= 0 ? 'text-green-700' : 'text-gray-400'}>1. Face Detected</span>
-                            <span class="text-gray-300">→</span>
-                            <span class={livenessState >= 2 ? 'text-green-700' : 'text-gray-400'}>2. Eye Closed</span>
-                            <span class="text-gray-300">→</span>
-                            <span class={livenessState >= 3 ? 'text-green-700' : 'text-gray-400'}>3. Attendance Logged</span>
-                          </div>
-                        </div>
-
-                        <div class="p-4 bg-orange-50/50 border border-orange-100 rounded-xl text-xxs text-gray-600 space-y-1.5 leading-relaxed">
-                          <p class="font-bold uppercase text-orange-800 text-[10px] tracking-wide">Security Warning:</p>
-                          <p>• Only one face scan attempt can be logged per cadet per active parade session.</p>
-                          <p>• Suspicious mismatches or trying to scan photos will log your IP, location data, and flag your account in the Commanding Officer panel.</p>
-                        </div>
-                      </div>
-                    </div>
-
-                  </div>
-                ) : (
-                  <div class="bg-white p-12 rounded-2xl border border-gray-100 text-center shadow-sm max-w-2xl mx-auto">
-                    <ShieldAlert class="mx-auto text-gray-300 mb-4" size={40} />
-                    <p class="text-sm font-bold text-gray-500 uppercase">No Active Attendance Session</p>
-                    <p class="text-xs text-gray-400 mt-2 leading-relaxed">
-                      Parade attendance scanning is only active during sessions started directly by the Commanding Officer (CO). Please coordinate with unit seniors.
-                    </p>
-                  </div>
-                )}
-              </div>
+              <AttendanceScan />
             )}
 
             {/* TAB 3: LEAVE APPLICATION */}

@@ -101,4 +101,15 @@ router.delete('/:id', verifyToken, isAdmin, (req, res) => {
   }
 });
 
+// Admin: Fetch Contact Messages (to match frontend api.get('/notices/contact-messages'))
+router.get('/contact-messages', verifyToken, isAdmin, (req, res) => {
+  try {
+    const messages = db.read('messages');
+    res.json({ success: true, messages: messages.reverse() });
+  } catch (error) {
+    console.error('Error fetching contact messages:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 module.exports = router;

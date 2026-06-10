@@ -7,19 +7,19 @@ let modelsPromise = null;
 export const loadFaceModels = () => {
   if (modelsPromise) return modelsPromise;
   
-  modelsPromise = new Promise(async (resolve, reject) => {
-    try {
-      console.log('Loading face-api.js models from CDN...');
-      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
-      await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
-      await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
-      console.log('All face-api.js models loaded successfully!');
-      resolve(true);
-    } catch (error) {
-      console.error('Failed to load face-api.js models:', error);
-      modelsPromise = null; // Reset to try again next time
-      reject(error);
-    }
+  const load = async () => {
+    console.log('Loading face-api.js models from CDN...');
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+    console.log('All face-api.js models loaded successfully!');
+    return true;
+  };
+
+  modelsPromise = load().catch(error => {
+    console.error('Failed to load face-api.js models:', error);
+    modelsPromise = null; // Reset to try again next time
+    throw error;
   });
 
   return modelsPromise;

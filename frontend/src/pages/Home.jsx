@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  Shield, CheckSquare, Calendar, FileText, Bell, 
+  Shield, Bell, 
   MapPin, Phone, Mail, Award, BookOpen, Users,
-  ChevronRight, ArrowRight, Clock, Map, ChevronLeft, Quote
+  ChevronRight, ArrowRight, Clock, ChevronLeft, Quote
 } from 'lucide-react';
 import api, { BACKEND_URL } from '../utils/api';
 

@@ -28,5 +28,35 @@
     "message": "Your AIT Pune NCC Portal verification OTP is 893699. Valid for 10 minutes.",
     "status": "Failed: The number +91987654XXXX is unverified. Trial accounts cannot send messages to unverified numbers; verify +91987654XXXX at twilio.com/user/account/phone-numbers/verified, or purchase a Twilio number to send messages to unverified numbers",
     "timestamp": "2026-05-23T12:47:23.691Z"
+  },
+  {
+    "id": "4",
+    "createdAt": "2026-05-25T07:12:04.109Z",
+    "updatedAt": "2026-05-25T07:12:04.109Z",
+    "mobileNumber": "9876543210",
+    "cadetName": "Test Cadet",
+    "message": "ENROLLMENT APPROVED: Congratulations Cadet Test Cadet! Your AIT Pune NCC enrollment has been approved. You can now login to your cadet portal.",
+    "status": "Failed: The number +91987654XXXX is unverified. Trial accounts cannot send messages to unverified numbers; verify +91987654XXXX at twilio.com/user/account/phone-numbers/verified, or purchase a Twilio number to send messages to unverified numbers",
+    "timestamp": "2026-05-25T07:12:04.108Z"
+  },
+  {
+    "id": "5",
+    "createdAt": "2026-06-07T06:35:50.875Z",
+    "updatedAt": "2026-06-07T06:35:50.875Z",
+    "mobileNumber": "9876543210",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Integration Test Parade at 06:35 PM.",
+    "status": "Failed: The number +91987654XXXX is unverified. Trial accounts cannot send messages to unverified numbers; verify +91987654XXXX at twilio.com/user/account/phone-numbers/verified, or purchase a Twilio number to send messages to unverified numbers",
+    "timestamp": "2026-06-07T06:35:50.872Z"
+  },
+  {
+    "id": "6",
+    "createdAt": "2026-06-07T07:10:03.071Z",
+    "updatedAt": "2026-06-07T07:10:03.071Z",
+    "mobileNumber": "7893732737",
+    "cadetName": "Test Biometric Cadet",
+    "message": "ENROLLMENT APPROVED: Congratulations Cadet Test Biometric Cadet! Your AIT Pune NCC enrollment has been approved. You can now login to your cadet portal.",
+    "status": "Delivered (Twilio)",
+    "timestamp": "2026-06-07T07:10:03.071Z"
   }
 ]
