@@ -75,10 +75,11 @@ export default function FaceEnrollment({ cadetId, cadetName, onSuccess }) {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: 'user' }
       });
+      streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(e => console.error("Enrollment webcam play error:", e));
       }
-      streamRef.current = stream;
       setCameraActive(true);
       setStep(2);
       runRealtimeQualityChecks();
@@ -245,48 +246,43 @@ export default function FaceEnrollment({ cadetId, cadetName, onSuccess }) {
         )}
 
         {/* STEP 2: Scanning screen */}
-        {step === 2 && (
-          <div className="flex flex-col items-center space-y-5">
-            {/* Mirror Camera Circle */}
-            <div className="relative w-52 h-52 rounded-full overflow-hidden border-4 border-gold shadow-md bg-black mx-auto aspect-square flex items-center justify-center">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover transform -scale-x-100"
-              />
-              <div className="absolute inset-x-0 h-0.5 bg-gold animate-bounce opacity-80"></div>
-            </div>
-
-            <div className={`p-2 rounded text-center w-full max-w-sm text-[10px] font-bold uppercase ${
-              canCapture ? 'bg-green-50 text-green-700' : 'bg-orange-50 text-orange-700'
-            }`}>
-              {feedback}
-            </div>
-
-            <div className="flex space-x-2 w-full">
-              <button
-                onClick={captureAndEnroll}
-                disabled={!canCapture}
-                className={`flex-1 py-2.5 text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer ${
-                  canCapture ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                Capture Face
-              </button>
-              <button
-                onClick={() => {
-                  stopCamera();
-                  setStep(1);
-                }}
-                className="py-2.5 px-4 bg-gray-150 hover:bg-gray-250 text-navy font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer border border-gray-200"
-              >
-                Cancel
-              </button>
-            </div>
+        <div className={`flex flex-col items-center space-y-5 ${step === 2 ? 'block' : 'hidden'}`}>
+          {/* Mirror Camera Circle */}
+          <div className="relative w-52 h-52 rounded-full overflow-hidden border-4 border-gold shadow-md bg-black mx-auto aspect-square flex items-center justify-center">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover transform -scale-x-100"
+            />
+            <div className="absolute inset-x-0 h-0.5 bg-gold animate-bounce opacity-80"></div>
           </div>
-        )}
+
+          <div className={`p-2 rounded text-center w-full max-w-sm text-[10px] font-bold uppercase ${
+            canCapture ? 'bg-green-50 text-green-700' : 'bg-orange-50 text-orange-700'
+          }`}>
+            {feedback}
+          </div>
+
+          <div className="flex space-x-2 w-full">
+            <button
+              onClick={captureAndEnroll}
+              disabled={!canCapture}
+              className={`flex-1 py-2 text-white font-bold text-xxs uppercase rounded-lg shadow transition-all cursor-pointer ${
+                canCapture ? 'bg-navy hover:bg-gold' : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+              }`}
+            >
+              Capture & Register Face
+            </button>
+            <button
+              onClick={() => { stopCamera(); setStep(1); }}
+              className="px-4 py-2 border border-gray-200 hover:border-ncc-red hover:text-ncc-red text-gray-500 font-bold text-xxs uppercase rounded-lg shadow transition-all cursor-pointer bg-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
 
         {/* STEP 3: Processing */}
         {step === 3 && (

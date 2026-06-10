@@ -56,7 +56,7 @@ router.post('/liveness-complete', requireAuth, livenessLimiter, (req, res) => {
   try {
     const { cadet_id } = req.body;
 
-    if (req.userId !== cadet_id) {
+    if (String(req.userId) !== String(cadet_id)) {
       return res.status(403).json({ success: false, message: 'Forbidden: Access Denied' });
     }
 
@@ -86,7 +86,7 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
     }
 
-    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v));
     if (hasInvalidValue) {
       await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor contains invalid floats', ip });
       return res.status(400).json({ success: false, message: 'Invalid request: Descriptor values out of bounds' });
@@ -244,7 +244,7 @@ router.post('/scan', requireAuth, verifyLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
     }
 
-    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v));
     if (hasInvalidValue) {
       await logAudit({ cadet_id, session_id: sessionId, result: 'invalid_request', reason: 'Scan descriptor contains invalid floats', ip });
       return res.status(400).json({ success: false, message: 'Invalid request: Descriptor values out of bounds' });

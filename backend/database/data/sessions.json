@@ -140,5 +140,22 @@
     "status": "closed",
     "closed_at": "2026-06-07T07:54:48.084Z",
     "total_attended": 0
+  },
+  {
+    "id": "5e6405de-d85b-45e8-8820-4e910c0fdcfb",
+    "title": "Automation Drill",
+    "location": "Main Parade Ground",
+    "launched_by": "1",
+    "launched_at": "2026-06-10T05:59:48.067Z",
+    "expires_at": "2026-06-10T06:29:48.052Z",
+    "session_token": "FK82CQTV",
+    "status": "active",
+    "closed_at": null,
+    "total_attended": 0,
+    "geofence": {
+      "lat": 16.341,
+      "lng": 80.4892,
+      "radius_meters": 20
+    }
   }
 ]

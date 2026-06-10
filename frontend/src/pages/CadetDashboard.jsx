@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   User, Calendar, FileText, CheckSquare, Bell, LogOut,
-  ShieldAlert, Camera, Clock, Smile, Award, Download, ArrowRight, Loader
+  ShieldAlert, Camera, Clock, Smile, Award, Download, ArrowRight, Loader, Menu, X
 } from 'lucide-react';
 import api, { BACKEND_URL } from '../utils/api';
 import AttendanceScan from './cadet/AttendanceScan';
@@ -52,6 +52,7 @@ export default function CadetDashboard() {
     return userStr ? JSON.parse(userStr) : null;
   });
   const [cadetProfile, setCadetProfile] = useState(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // States for stats and lists
   const [attendance, setAttendance] = useState(null);
@@ -110,32 +111,66 @@ export default function CadetDashboard() {
   async function loadCadetData(id) {
     setLoading(true);
     setError('');
+    
+    // Fetch critical profile info first
     try {
       const profileRes = await api.get(`/cadets/${id}`);
-      if (profileRes.success) setCadetProfile(profileRes.cadet);
+      if (profileRes.success) {
+        setCadetProfile(profileRes.cadet);
+      } else {
+        throw new Error(profileRes.message || 'Failed to fetch profile data');
+      }
+    } catch (err) {
+      console.error('Error fetching cadet profile:', err);
+      setError('Error syncing profile data: ' + err.message);
+      setLoading(false);
+      return;
+    }
 
+    // Fetch other optional or supplemental endpoints in individual try-catch blocks to prevent dashboard crashes
+    try {
       const attendanceRes = await api.get('/attendance/history/my');
       if (attendanceRes.success) setAttendance(attendanceRes);
+    } catch (err) {
+      console.error('Error loading attendance history:', err);
+    }
 
+    try {
       const activeSessionRes = await api.get('/attendance/session/active');
       if (activeSessionRes.success) setActiveSession(activeSessionRes.session);
+    } catch (err) {
+      console.error('Error loading active attendance session:', err);
+    }
 
+    try {
       const leavesRes = await api.get('/leaves/my');
       if (leavesRes.success) setLeaves(leavesRes.leaves);
+    } catch (err) {
+      console.error('Error loading leaves history:', err);
+    }
 
+    try {
       const dutiesRes = await api.get('/duties/my');
       if (dutiesRes.success) setDuties(dutiesRes.duties);
+    } catch (err) {
+      console.error('Error loading duties:', err);
+    }
 
+    try {
       const campsRes = await api.get('/camps/my');
       if (campsRes.success) setCamps(campsRes.camps);
+    } catch (err) {
+      console.error('Error loading camps:', err);
+    }
 
+    try {
       const noticesRes = await api.get('/notices/all');
       if (noticesRes.success) setNotices(noticesRes.notices);
     } catch (err) {
-      setError('Error syncing profile data: ' + err.message);
-    } finally {
-      setLoading(false);
+      console.error('Error loading circular board notices:', err);
     }
+
+    setLoading(false);
   }
 
   const handleLogout = () => {
@@ -308,8 +343,146 @@ export default function CadetDashboard() {
   return (
     <div class="min-h-screen bg-[#F5F6F8] font-poppins flex flex-col lg:flex-row text-navy">
       
+      {/* Mobile Header (Top Bar) */}
+      <header className="lg:hidden w-full bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between border-b border-white/5 shadow-md sticky top-0 z-30 print:hidden">
+        <div className="flex items-center space-x-3">
+          <img src="/ncc-logo.png" alt="NCC Logo" className="h-8 w-auto object-contain" />
+          <div>
+            <h2 className="text-xs font-bold font-rajdhani uppercase tracking-wider leading-none">
+              Cadet Workspace
+            </h2>
+            <span className="text-[10px] text-gray-400 font-inter">AIT Pune Unit</span>
+          </div>
+        </div>
+        <button 
+          onClick={() => setIsMobileMenuOpen(true)}
+          className="p-1.5 hover:bg-white/10 rounded-lg transition-all focus:outline-none cursor-pointer"
+        >
+          <Menu size={20} className="text-gray-300 hover:text-white" />
+        </button>
+      </header>
+
+      {/* Mobile Drawer Sidebar Overlay */}
+      {isMobileMenuOpen && (
+        <div 
+          className="lg:hidden fixed inset-0 bg-black/60 z-40 backdrop-blur-sm transition-opacity duration-300"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Mobile Drawer Sidebar Content */}
+      <aside className={`lg:hidden fixed inset-y-0 left-0 w-64 bg-[#0B1F3A] text-white flex flex-col justify-between z-50 transform transition-transform duration-300 ease-in-out print:hidden ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div>
+          {/* Drawer Header */}
+          <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
+            <div className="flex items-center space-x-3">
+              <img src="/ncc-logo.png" alt="NCC Logo" className="h-8 w-auto object-contain" />
+              <div>
+                <h2 className="text-xs font-bold font-rajdhani uppercase tracking-wider leading-none">
+                  Cadet Workspace
+                </h2>
+                <span className="text-[10px] text-gray-400 font-inter">AIT Pune Unit</span>
+              </div>
+            </div>
+            <button 
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="p-1.5 hover:bg-white/10 rounded-lg transition-all focus:outline-none cursor-pointer"
+            >
+              <X size={18} className="text-gray-300 hover:text-white" />
+            </button>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="p-4 space-y-1.5 font-inter text-xs font-semibold">
+            <button 
+              onClick={() => { setActiveTab('overview'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'overview' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <User size={16} />
+              <span>My Profile & Stats</span>
+            </button>
+
+            <button 
+              onClick={() => { setActiveTab('attendance'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'attendance' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <Camera size={16} />
+              <span>Mark Attendance</span>
+              {activeSession && (
+                <span className="h-2 w-2 rounded-full bg-ncc-red inline-block animate-pulse ml-auto"></span>
+              )}
+            </button>
+
+            <button 
+              onClick={() => { setActiveTab('leaves'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'leaves' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <FileText size={16} />
+              <span>Leave Application</span>
+            </button>
+
+            <button 
+              onClick={() => { setActiveTab('duties'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'duties' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <CheckSquare size={16} />
+              <span>Assigned Duties</span>
+              {duties.filter(d => d.status === 'pending').length > 0 && (
+                <span className="bg-gold text-navy text-[10px] font-bold px-1.5 py-0.5 rounded-full ml-auto">
+                  {duties.filter(d => d.status === 'pending').length}
+                </span>
+              )}
+            </button>
+
+            <button 
+              onClick={() => { setActiveTab('camps'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'camps' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <Award size={16} />
+              <span>Camp Selections</span>
+            </button>
+
+            <button 
+              onClick={() => { setActiveTab('notices'); setError(''); setSuccess(''); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all cursor-pointer ${activeTab === 'notices' ? 'bg-ncc-red text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+            >
+              <Bell size={16} />
+              <span>Circular Board</span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Profile Card & Logout */}
+        <div className="p-4 border-t border-white/5 bg-[#0B1F3A]/40 text-xs font-inter">
+          <div className="flex items-center space-x-3 mb-4">
+            {cadetProfile?.profilePhoto ? (
+              <img 
+                src={`${BACKEND_URL}${cadetProfile.profilePhoto}`}
+                alt="Cadet Thumbnail"
+                className="h-9 w-9 rounded-full object-cover border border-white/10"
+              />
+            ) : (
+              <div className="h-9 w-9 bg-gold/20 border border-gold/40 text-gold rounded-full flex items-center justify-center font-bold">
+                {cadetProfile?.fullName?.charAt(0) || 'C'}
+              </div>
+            )}
+            <div>
+              <p className="font-bold text-gray-200 truncate w-32">{cadetProfile?.fullName || 'Cadet'}</p>
+              <p className="text-[10px] text-gray-400 font-inter">{cadetProfile?.regimentalNumber}</p>
+            </div>
+          </div>
+          <button 
+            onClick={() => { setIsMobileMenuOpen(false); handleLogout(); }}
+            className="w-full py-2 bg-white/5 hover:bg-ncc-red/20 border border-white/10 hover:border-ncc-red/30 text-gray-300 hover:text-white rounded-lg transition-all flex items-center justify-center space-x-2 font-bold cursor-pointer"
+          >
+            <LogOut size={14} />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
       {/* Sidebar Navigation */}
-      <aside class="w-full lg:w-64 bg-[#0B1F3A] text-white flex flex-col justify-between shrink-0 shadow-lg relative z-20 print:hidden">
+      <aside class="hidden lg:flex w-64 bg-[#0B1F3A] text-white flex-col justify-between shrink-0 shadow-lg relative z-20 print:hidden">
         <div>
           {/* Logo Brand */}
           <div class="px-6 py-6 border-b border-white/5 flex items-center space-x-3">
@@ -412,7 +585,7 @@ export default function CadetDashboard() {
       </aside>
 
       {/* Main Workspace */}
-      <main class="flex-1 p-6 lg:p-10 max-h-screen overflow-y-auto print:p-0 print:overflow-visible">
+      <main class="flex-1 p-4 sm:p-6 lg:p-10 lg:max-h-screen overflow-y-auto print:p-0 print:overflow-visible">
         
         {/* Top Header */}
         <header class="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-gray-200 pb-5 mb-8 print:hidden">
@@ -487,7 +660,7 @@ export default function CadetDashboard() {
                         General Profile Information
                       </h3>
                       
-                      <div class="grid grid-cols-2 gap-4 text-xs font-inter">
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-inter">
                         <div>
                           <span class="text-gray-400 block mb-0.5">Rank & Squad</span>
                           <span class="font-bold text-navy uppercase">{cadetProfile?.rank} ({cadetProfile?.sdsSws})</span>
@@ -521,7 +694,7 @@ export default function CadetDashboard() {
                         Attendance Records & Statistics
                       </h3>
                       
-                      <div class="grid grid-cols-4 gap-4 text-center font-rajdhani">
+                      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center font-rajdhani">
                         <div class="bg-[#F8F9FA] p-3 rounded-xl border border-gray-100">
                           <span class="text-xl font-bold text-navy">{attendance?.attendancePercentage || '100'}%</span>
                           <p class="text-xxs text-gray-500 font-inter uppercase mt-1">Percentage</p>

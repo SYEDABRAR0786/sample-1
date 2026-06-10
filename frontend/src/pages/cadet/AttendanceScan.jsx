@@ -124,6 +124,7 @@ export default function AttendanceScan() {
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(e => console.error("Webcam play error:", e));
       }
       setCameraActive(true);
       setStatusText('Camera initialized. Initiating liveness challenge...');
@@ -429,8 +430,8 @@ export default function AttendanceScan() {
               </div>
             )}
 
-            {/* PHASE 4: Liveness Challenge */}
-            {phase === 4 && (
+            {/* Hidden container to keep video element mounted in DOM across all active phases (3, 4, 5) */}
+            <div className={phase === 4 ? "block" : "hidden"}>
               <div className="flex flex-col items-center space-y-5">
                 {/* Mirror Video */}
                 <div className="relative w-52 h-52 rounded-full overflow-hidden border-4 border-gold shadow-lg bg-black mx-auto aspect-square flex items-center justify-center">
@@ -468,7 +469,7 @@ export default function AttendanceScan() {
                   <span className="text-[9px] text-gray-400 font-bold uppercase">Time remaining: {Math.max(0, Math.round((15000 - (progress * 150)) / 1000))}s</span>
                 </div>
               </div>
-            )}
+            </div>
 
             {/* PHASE 5: Biometric Face Match & Verify */}
             {phase === 5 && (

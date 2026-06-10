@@ -196,7 +196,7 @@ router.post('/:cadetId/enroll-face', verifyToken, (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid face descriptor format' });
     }
 
-    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v) || v < -1 || v > 1);
+    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v));
     if (hasInvalidValue) {
       return res.status(400).json({ success: false, message: 'Invalid face descriptor values' });
     }

@@ -318,5 +318,29 @@
     "adminId": "1",
     "action": "Deleted Cadet Test Cadet (MH2026SDIA111222)",
     "timestamp": "2026-06-07T08:40:16.527Z"
+  },
+  {
+    "id": "41",
+    "createdAt": "2026-06-10T05:55:25.360Z",
+    "updatedAt": "2026-06-10T05:55:25.360Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-06-10T05:55:25.357Z"
+  },
+  {
+    "id": "42",
+    "createdAt": "2026-06-10T05:58:53.241Z",
+    "updatedAt": "2026-06-10T05:58:53.241Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-06-10T05:58:52.801Z"
+  },
+  {
+    "id": "43",
+    "createdAt": "2026-06-10T06:35:56.889Z",
+    "updatedAt": "2026-06-10T06:35:56.889Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-06-10T06:35:56.082Z"
   }
 ]

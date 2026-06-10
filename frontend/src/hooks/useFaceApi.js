@@ -58,11 +58,14 @@ export default function useFaceApi() {
   }, []);
 
   const validateDescriptor = useCallback((d) => {
-    return (
-      Array.isArray(d) &&
-      d.length === 128 &&
-      d.every((v) => typeof v === 'number' && isFinite(v) && v >= -1 && v <= 1)
-    );
+    // Accepts both Array and TypedArray (Float32Array from face-api.js)
+    if (!d || d.length !== 128) return false;
+    for (let i = 0; i < 128; i++) {
+      const v = typeof d[i] === 'number' ? d[i] : Number(d[i]);
+      // Only reject NaN or Infinity — real face descriptors span beyond [-1,1]
+      if (!isFinite(v) || isNaN(v)) return false;
+    }
+    return true;
   }, []);
 
   return {
