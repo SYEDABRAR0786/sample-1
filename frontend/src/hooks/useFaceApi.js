@@ -48,7 +48,7 @@ export default function useFaceApi() {
     if (!videoEl) return null;
     try {
       const result = await faceapi
-        .detectSingleFace(videoEl, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.85 }))
+        .detectSingleFace(videoEl, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
         .withFaceLandmarks();
       return result || null;
     } catch (err) {

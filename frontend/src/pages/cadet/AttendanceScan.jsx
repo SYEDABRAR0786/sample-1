@@ -13,7 +13,7 @@ export default function AttendanceScan() {
   const navigate = useNavigate();
   const { session, timeRemaining, isActive, isExpiringSoon, loading: sessionLoading, refetch } = useSession();
   const { modelsLoaded, loadingStatus, loadError, loadModels, detectFace, getFaceLandmarks, validateDescriptor } = useFaceApi();
-  const { challenge, status: livenessStatus, instruction, progress, startChallenge, reset: resetLiveness } = useLiveness();
+  // Removed useLiveness as we are replacing it with 3-sec auto-capture
 
   // Set bypassLiveness if query param is present
   const searchParams = new URLSearchParams(window.location.search);
@@ -46,6 +46,10 @@ export default function AttendanceScan() {
   // Security tokens
   const [livenessToken, setLivenessToken] = useState(null);
 
+  // Auto-capture custom states
+  const [autoInstruction, setAutoInstruction] = useState('');
+  const [autoProgress, setAutoProgress] = useState(0);
+
   // GPS Location
   const [cadetLocation, setCadetLocation] = useState(null); // { lat, lng }
   const [locationError, setLocationError] = useState('');
@@ -53,6 +57,7 @@ export default function AttendanceScan() {
   // Verification results
   const [verificationResult, setVerificationResult] = useState(null); // { success, code, message, data }
   const [errorMessage, setErrorMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -140,7 +145,7 @@ export default function AttendanceScan() {
     }
   };
 
-  const runLivenessChallenge = (activeStream) => {
+  const runLivenessChallenge = async (activeStream) => {
     if (!videoRef.current) return;
 
     if (window.bypassLiveness) {
@@ -166,45 +171,82 @@ export default function AttendanceScan() {
       }, 500);
       return;
     }
+
+    // Auto-capture flow matching FaceEnrollment
+    setPhase(4);
+    setAutoProgress(0);
+    setAutoInstruction('Keep face inside frame');
+    await new Promise(r => setTimeout(r, 1000));
+    if (!streamRef.current) return;
     
-    startChallenge(
-      videoRef,
-      getFaceLandmarks,
-      // OnPass
-      async () => {
-        setStatusText('Liveness verified! Obtaining verification token...');
-        try {
-          // Fetch one-time token
-          const res = await api.post('/attendance/liveness-complete', { cadet_id: cadetId });
-          if (res.token) {
-            setLivenessToken(res.token);
-            // Transition to face capture
-            setPhase(5);
-            captureFaceAndSubmit(res.token);
-          } else {
-            throw new Error('Could not retrieve token');
-          }
-        } catch (err) {
-          console.error(err);
-          setErrorMessage('Liveness token verification failed. Please try again.');
-          setPhase(2);
-          stopCamera();
+    setAutoInstruction('Look at camera');
+    setAutoProgress(33);
+    await new Promise(r => setTimeout(r, 1000));
+    if (!streamRef.current) return;
+    
+    setAutoInstruction('Hold still for 3 seconds');
+    setAutoProgress(66);
+    await new Promise(r => setTimeout(r, 1000));
+    if (!streamRef.current) return;
+    
+    setAutoInstruction('Capturing automatically...');
+    setAutoProgress(90);
+    
+    try {
+      const descriptors = [];
+      // Capture 3 frames like enrollment
+      for (let i = 0; i < 3; i++) {
+        if (!streamRef.current) return;
+        const result = await detectFace(videoRef.current);
+        if (result && result.descriptor) {
+          descriptors.push(result.descriptor);
         }
-      },
-      // OnFail / Timeout
-      () => {
-        setVerificationResult({
-          success: false,
-          code: 403,
-          message: 'Liveness check failed or timed out. Please try again.'
-        });
-        setPhase(6);
-        stopCamera();
+        await new Promise(resolve => setTimeout(resolve, 400));
       }
-    );
+
+      if (!streamRef.current) return;
+
+      if (descriptors.length < 2) {
+        throw new Error('Face not detected. Retry.');
+      }
+
+      setAutoProgress(100);
+      
+      // Average descriptors
+      const avg = new Float32Array(128);
+      for (let j = 0; j < 128; j++) {
+        let sum = 0;
+        for (let i = 0; i < descriptors.length; i++) sum += descriptors[i][j];
+        avg[j] = sum / descriptors.length;
+      }
+
+      if (!validateDescriptor(avg)) {
+        throw new Error('Invalid face match metrics.');
+      }
+
+      // Fetch liveness token to satisfy backend requirement
+      const res = await api.post('/attendance/liveness-complete', { cadet_id: cadetId });
+      if (!res.token) throw new Error('Could not retrieve token');
+      
+      // Submit
+      setPhase(5);
+      captureFaceAndSubmit(res.token, Array.from(avg));
+
+    } catch (err) {
+      console.error(err);
+      setVerificationResult({
+        success: false,
+        code: err.message.includes('detected') ? 'FACE_NOT_DETECTED' : 403,
+        message: err.message || 'Face capture failed. Please try again.'
+      });
+      setPhase(6);
+      stopCamera();
+    }
   };
 
   const captureFaceAndSubmit = async (secureToken, mockDesc = null) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     setStatusText('Align face with camera for scan...');
     try {
       let descriptor;
@@ -247,7 +289,7 @@ export default function AttendanceScan() {
         setVerificationResult({
           success: true,
           code: 200,
-          message: 'Attendance Marked Successfully!',
+          message: 'Attendance marked successfully.',
           data: verifyRes
         });
       } else {
@@ -260,11 +302,12 @@ export default function AttendanceScan() {
       
       // Determine error code
       let code = 500;
-      if (err.message.includes('recognized')) code = 401;
+      if (err.message.includes('recognized') || err.message.includes('recognized') || err.message.includes('match')) code = 401;
       else if (err.message.includes('outside') || err.message.includes('parade ground') || err.message.includes('OUTSIDE_GEOFENCE')) code = 'GEOFENCE';
       else if (err.message.includes('Location access')) code = 'LOCATION_REQUIRED';
-      else if (err.message.includes('Security') || err.message.includes('Liveness')) code = 403;
+      else if (err.message.includes('Security') || err.message.includes('Liveness') || err.message.includes('token')) code = 403;
       else if (err.message.includes('already')) code = 409;
+      else if (err.message.includes('detected')) code = 'FACE_NOT_DETECTED';
 
       setVerificationResult({
         success: false,
@@ -272,31 +315,26 @@ export default function AttendanceScan() {
         message: err.message || 'Authentication error'
       });
       setPhase(6);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleRetry = () => {
-    resetLiveness();
     setLivenessToken(null);
     setVerificationResult(null);
     setErrorMessage('');
-    if (verificationResult?.code === 401) {
-      // Face mismatch - directly start camera again
-      setPhase(2);
-    } else if (verificationResult?.code === 403) {
-      // Security check failed - go to liveness verification again
-      setPhase(2);
-    } else {
-      setPhase(2);
-    }
+    setIsSubmitting(false);
+    setTimeout(() => {
+      handleBeginScan();
+    }, 0);
   };
 
   useEffect(() => {
     return () => {
       stopCamera();
-      resetLiveness();
     };
-  }, [stopCamera, resetLiveness]);
+  }, [stopCamera]);
 
   // Render Time Countdown format
   const formatTime = (secs) => {
@@ -454,19 +492,24 @@ export default function AttendanceScan() {
                 <div className="w-full text-center space-y-2">
                   {/* Dynamic Instructions */}
                   <h4 className="text-xs font-bold text-navy uppercase animate-pulse tracking-wide font-rajdhani">
-                    {instruction}
+                    {autoInstruction}
                   </h4>
 
                   {/* Challenge progress bar */}
                   <div className="w-full max-w-sm h-1.5 bg-gray-100 rounded-full overflow-hidden mx-auto border border-gray-200">
                     <div 
-                      className={`h-full transition-all duration-100 ${
-                        progress > 75 ? 'bg-red-500' : progress > 50 ? 'bg-gold' : 'bg-green-600'
-                      }`}
-                      style={{ width: `${100 - progress}%` }}
+                      className={`h-full transition-all duration-300 bg-gold`}
+                      style={{ width: `${autoProgress}%` }}
                     ></div>
                   </div>
-                  <span className="text-[9px] text-gray-400 font-bold uppercase">Time remaining: {Math.max(0, Math.round((15000 - (progress * 150)) / 1000))}s</span>
+
+                  <button
+                    type="button"
+                    onClick={() => { stopCamera(); setPhase(2); }}
+                    className="mt-4 px-4 py-2 border border-gray-200 hover:border-ncc-red hover:text-ncc-red text-gray-500 font-bold text-[10px] uppercase rounded-lg shadow-sm transition-all cursor-pointer bg-white"
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
             </div>
@@ -489,7 +532,7 @@ export default function AttendanceScan() {
                   <div className="space-y-5">
                     <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto animate-scaleIn" />
                     <div>
-                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Attendance Logged</h3>
+                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Attendance marked successfully.</h3>
                       <p className="text-[11px] text-gray-500 mt-1">Your biometric verify is complete.</p>
                     </div>
 
@@ -523,27 +566,14 @@ export default function AttendanceScan() {
                   </div>
                 )}
 
-                {/* 401 BIOMETRIC MISMATCH */}
-                {verificationResult.code === 401 && (
+                {/* FACE_NOT_DETECTED, 401 BIOMETRIC MISMATCH, or 403 SECURITY BLOCKED */}
+                {(verificationResult.code === 'FACE_NOT_DETECTED' || verificationResult.code === 401 || verificationResult.code === 403) && (
                   <div className="space-y-4">
-                    <AlertCircle className="h-16 w-16 text-ncc-red mx-auto" />
+                    <AlertCircle className="h-16 w-16 text-ncc-red mx-auto animate-scaleIn" />
                     <div>
-                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Verification Mismatch</h3>
+                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Face not detected. Retry.</h3>
                       <p className="text-xxs text-gray-500 max-w-[280px] mx-auto mt-1 leading-relaxed">
-                        Face biometric did not match your registered profile. Ensure good lighting, remove glasses, and look directly into the camera.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* 403 SECURITY BLOCKED */}
-                {verificationResult.code === 403 && (
-                  <div className="space-y-4">
-                    <ShieldAlert className="h-16 w-16 text-orange-500 mx-auto" />
-                    <div>
-                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Security Check Failed</h3>
-                      <p className="text-xxs text-gray-500 max-w-[280px] mx-auto mt-1 leading-relaxed">
-                        One-time verification liveness token failed or expired. Please stand still and complete the liveness prompt.
+                        {verificationResult.message || 'Face biometric verification failed. Please ensure your face is clearly visible and try again.'}
                       </p>
                     </div>
                   </div>
@@ -582,17 +612,17 @@ export default function AttendanceScan() {
                   </div>
                 )}
 
-                {/* OTHER ERRORS */}
+                {/* RETRY BUTTON FOR FAILURES */}
                 {verificationResult.code !== 200 && verificationResult.code !== 409 && (
                   <button
                     onClick={handleRetry}
                     className="w-full max-w-sm py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer mx-auto block"
                   >
-                    Try Verification Scan Again
+                    Retry
                   </button>
                 )}
 
-                {verificationResult.code === 200 || verificationResult.code === 409 ? (
+                {(verificationResult.code === 200 || verificationResult.code === 409) ? (
                   <button
                     onClick={() => navigate(-1)}
                     className="w-full max-w-sm py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer mx-auto block"

@@ -47,7 +47,9 @@ export default function useLiveness() {
 
     // Eye Aspect Ratio (EAR) helper
     const getEAR = (pts) => {
-      const d = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+      const px = (p) => (p.x !== undefined ? p.x : (p._x !== undefined ? p._x : 0));
+      const py = (p) => (p.y !== undefined ? p.y : (p._y !== undefined ? p._y : 0));
+      const d = (a, b) => Math.sqrt((px(a) - px(b)) ** 2 + (py(a) - py(b)) ** 2);
       // pts array expects landmark positions 0 to 5 mapped to the eye landmarks
       return (d(pts[1], pts[5]) + d(pts[2], pts[4])) / (2 * d(pts[0], pts[3]));
     };
@@ -112,8 +114,8 @@ export default function useLiveness() {
             // 2. HEAD TURN DETECTION
             if (chosen === 'turn_right' || chosen === 'turn_left') {
               const positions = landmarks.positions;
-              // Average X position of all face landmarks
-              const currentX = positions.reduce((sum, p) => sum + p._x, 0) / positions.length;
+              // Average X position of all face landmarks (use .x public property; fall back to ._x)
+              const currentX = positions.reduce((sum, p) => sum + (p.x !== undefined ? p.x : (p._x !== undefined ? p._x : 0)), 0) / positions.length;
 
               if (baselineSamples.length < 5) {
                 baselineSamples.push(currentX);

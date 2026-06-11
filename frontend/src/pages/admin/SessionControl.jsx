@@ -189,24 +189,16 @@ export default function SessionControl() {
     setClosing(true);
     setCloseError(null);
     try {
-      const token = localStorage.getItem('ncc_token');
-      const res = await fetch('/api/session/close', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ session_id: session?.session_id ?? session?.id })
+      const data = await api.post('/session/close', {
+        session_id: session?.session_id ?? session?.id
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Failed to close session');
       setCloseSummary({ total_attended: data.total_attended });
       setShowConfirm(false);
       setLaunchedToken(null);
       await refetch();
       fetchHistory();
     } catch (err) {
-      setCloseError(err.message);
+      setCloseError(err.message || 'Failed to close session');
     } finally {
       setClosing(false);
     }

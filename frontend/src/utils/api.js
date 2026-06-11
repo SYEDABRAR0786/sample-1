@@ -35,17 +35,28 @@ const api = {
     }
 
     try {
+      console.log(`[API Request] ${method} ${url}`);
       const response = await fetch(url, options);
+      console.log(`[API Response] ${method} ${url} - Status: ${response.status}`);
       
-      const contentType = response.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        throw new Error(`Server returned non-JSON response (offline or error). Status: ${response.status}`);
+      const contentType = response.headers.get('content-type') || '';
+      let data = null;
+      
+      if (response.status !== 204) {
+        if (!contentType.includes('application/json')) {
+          const text = await response.text();
+          throw new Error(`Server returned non-JSON response (Status: ${response.status}). Ensure the API URL is correct. Body: ${text.substring(0, 50)}...`);
+        }
+        
+        try {
+          data = await response.json();
+        } catch (parseError) {
+          throw new Error(`Failed to parse JSON response: ${parseError.message}`);
+        }
       }
-
-      const data = await response.json();
       
       if (!response.ok) {
-        throw new Error(data.message || 'Something went wrong');
+        throw new Error((data && data.message) || `API Error (Status: ${response.status})`);
       }
       
       return data;
