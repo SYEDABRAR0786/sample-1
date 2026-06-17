@@ -13,13 +13,21 @@ export default function useFaceApi() {
     setLoadingStatus('loading');
     setLoadError(null);
 
+    const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights/';
+
+    const loadPromise = Promise.all([
+      faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+    ]);
+
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Model loading timed out after 15 seconds.')), 15000)
+    );
+
     try {
-      // Load SSD MobileNet, Landmark, and Face Recognition models
-      await Promise.all([
-        faceapi.nets.ssdMobilenetv1.loadFromUri('/models'),
-        faceapi.nets.faceLandmark68Net.loadFromUri('/models'),
-        faceapi.nets.faceRecognitionNet.loadFromUri('/models')
-      ]);
+      // Load SSD MobileNet, Landmark, and Face Recognition models from official CDN with a 15-second timeout limit
+      await Promise.race([loadPromise, timeoutPromise]);
 
       setModelsLoaded(true);
       setLoadingStatus('ready');
@@ -27,6 +35,7 @@ export default function useFaceApi() {
       console.error('Error loading face-api models:', err);
       setLoadingStatus('error');
       setLoadError(err.message || 'Failed to load face-api models');
+      throw err; // Re-throw so UI can handle and show real errors
     }
   }, [loadingStatus]);
 
@@ -34,7 +43,7 @@ export default function useFaceApi() {
     if (!videoEl) return null;
     try {
       const result = await faceapi
-        .detectSingleFace(videoEl, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.85 }))
+        .detectSingleFace(videoEl, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
         .withFaceLandmarks()
         .withFaceDescriptor();
       return result || null;

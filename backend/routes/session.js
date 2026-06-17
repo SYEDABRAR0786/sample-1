@@ -29,9 +29,34 @@ router.post('/launch', requireAuth, requireAdmin, (req, res) => {
       return res.status(409).json({ success: false, message: 'Another session is already active' });
     }
 
-    // Generate random 8-character verbal token
-    const session_token = Math.random().toString(36).slice(2, 10).toUpperCase();
+    // Generate sequential 4-digit token starting from 0001
+    const lastTokenRecord = db.findOne('last_token', { id: '1' });
+    let lastTokenVal = 0;
+    if (sessions.length > 0) {
+      if (lastTokenRecord && lastTokenRecord.last_token) {
+        lastTokenVal = parseInt(lastTokenRecord.last_token, 10);
+      } else {
+        // Fallback: check sessions for the highest numeric token
+        const numSessions = sessions.filter(s => s.session_token && /^\d+$/.test(s.session_token));
+        if (numSessions.length > 0) {
+          lastTokenVal = Math.max(...numSessions.map(s => parseInt(s.session_token, 10)));
+        }
+      }
+    } else {
+      lastTokenVal = 0;
+    }
+    const nextTokenVal = lastTokenVal + 1;
+    // Format to 4 digits with leading zeros (wrap if exceeding 9999)
+    const session_token = String(nextTokenVal % 10000).padStart(4, '0');
 
+    // Store the last generated token record in database
+    if (lastTokenRecord) {
+      db.update('last_token', { id: '1' }, { last_token: session_token });
+    } else {
+      db.insert('last_token', { id: '1', last_token: session_token });
+    }
+
+    const parade_date = new Date().toISOString().split('T')[0];
     const newSession = {
       id: uuidv4(),
       title,
@@ -43,6 +68,10 @@ router.post('/launch', requireAuth, requireAdmin, (req, res) => {
       status: 'active',
       closed_at: null,
       total_attended: 0,
+      parade_date,
+      launch_lat: (lat && lng) ? parseFloat(lat) : null,
+      launch_lng: (lat && lng) ? parseFloat(lng) : null,
+      geofence_radius_m: parseInt(radius_meters, 10) || 20,
       // GPS Geofence — set when admin captures their location at launch
       geofence: (lat && lng) ? {
         lat: parseFloat(lat),

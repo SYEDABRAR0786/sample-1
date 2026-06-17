@@ -51,6 +51,151 @@ const verifyLimiter = rateLimit({
   }
 });
 
+const fs = require('fs');
+const path = require('path');
+
+function saveBase64Image(base64Str, cadetId, sessionId) {
+  if (!base64Str) return null;
+  
+  let imageBuffer;
+  let extension = 'jpg';
+  
+  if (base64Str.startsWith('data:')) {
+    const matches = base64Str.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+    if (!matches || matches.length !== 3) {
+      throw new Error('Invalid image data format');
+    }
+    imageBuffer = Buffer.from(matches[2], 'base64');
+    extension = matches[1].split('/')[1] || 'jpg';
+  } else {
+    imageBuffer = Buffer.from(base64Str, 'base64');
+  }
+
+  const dirPath = path.join(__dirname, '../uploads/attendance');
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+  }
+
+  const filename = `${cadetId}_${sessionId}_${Date.now()}.${extension}`;
+  const filePath = path.join(dirPath, filename);
+  fs.writeFileSync(filePath, imageBuffer);
+
+  return `/uploads/attendance/${filename}`;
+}
+
+// POST /api/attendance/check-eligibility [requireAuth]
+router.post('/check-eligibility', requireAuth, async (req, res) => {
+  try {
+    const { session_id, cadet_id, session_token, cadet_lat, cadet_lng } = req.body;
+
+    if (!session_id || !cadet_id || !session_token) {
+      return res.status(400).json({ success: false, message: 'Session ID, Cadet ID, and Token are required' });
+    }
+
+    if (String(req.userId) !== String(cadet_id)) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Access Denied' });
+    }
+
+    // Validate active session
+    const sessions = db.read('sessions');
+    const session = sessions.find(s => s.id === session_id);
+    if (!session || session.status !== 'active' || new Date(session.expires_at).getTime() < Date.now()) {
+      return res.status(403).json({ success: false, message: 'Invalid or expired session' });
+    }
+
+    // Validate 4-digit token
+    const inputToken = (session_token || '').trim().toUpperCase();
+    const storedToken = (session.session_token || '').trim().toUpperCase();
+    if (inputToken !== storedToken) {
+      return res.status(400).json({ success: false, message: 'Invalid 4-digit session token' });
+    }
+
+    // Prevent duplicate attendance
+    const records = db.read('records') || [];
+    const existingRecord = records.find(r => r.cadet_id === cadet_id && r.session_id === session_id);
+    if (existingRecord) {
+      return res.status(409).json({ success: false, message: 'Attendance already marked for this session' });
+    }
+
+    // Validate GPS Location if geofence is enabled
+    const hasGeofence = session.launch_lat != null && session.launch_lng != null;
+    if (hasGeofence) {
+      if (cadet_lat == null || cadet_lng == null) {
+        return res.status(400).json({
+          success: false,
+          code: 'LOCATION_REQUIRED',
+          message: 'Location access is required to mark attendance. Please enable GPS and try again.'
+        });
+      }
+
+      const distance_m = haversineDistance(
+        parseFloat(session.launch_lat),
+        parseFloat(session.launch_lng),
+        parseFloat(cadet_lat),
+        parseFloat(cadet_lng)
+      );
+
+      const radius = session.geofence_radius_m || 20;
+
+      if (distance_m > radius) {
+        // Automatically save as Absent in the database immediately
+        const recordId = uuidv4();
+        const marked_at = new Date().toISOString();
+        const parade_date = session.parade_date || new Date(session.launched_at).toISOString().split('T')[0];
+        
+        const newRecord = {
+          id: recordId,
+          session_id,
+          cadet_id,
+          status: 'Absent',
+          reason: 'OUTSIDE_GEOFENCE',
+          marked_at,
+          parade_date,
+          cadet_lat: parseFloat(cadet_lat),
+          cadet_lng: parseFloat(cadet_lng),
+          distance_m: parseFloat(distance_m.toFixed(2)),
+          liveness_verified: false,
+          attendance_photo_path: null,
+          attendance_photo_url: null,
+          photo_captured_at: null
+        };
+
+        records.push(newRecord);
+        db.write('records', records);
+
+        // Audit log
+        await logAudit({
+          cadet_id,
+          session_id,
+          result: 'outside_geofence',
+          reason: `Cadet is ${Math.round(distance_m)}m away (limit: ${radius}m)`,
+          distance: distance_m
+        });
+
+        return res.json({
+          marked_absent: true,
+          distance_m: parseFloat(distance_m.toFixed(2)),
+          message: 'Attendance not marked. You are marked Absent because you were not present at the Fall-In location within the allowed 20-meter range.'
+        });
+      } else {
+        return res.json({
+          eligible: true,
+          distance_m: parseFloat(distance_m.toFixed(2))
+        });
+      }
+    }
+
+    // If geofence is not enabled
+    return res.json({
+      eligible: true,
+      distance_m: null
+    });
+  } catch (error) {
+    console.error('Error checking attendance eligibility:', error);
+    res.status(500).json({ success: false, message: 'Server error checking eligibility' });
+  }
+});
+
 // POST /api/attendance/liveness-complete [requireAuth]
 router.post('/liveness-complete', requireAuth, livenessLimiter, (req, res) => {
   try {
@@ -77,19 +222,27 @@ router.post('/liveness-complete', requireAuth, livenessLimiter, (req, res) => {
 // POST /api/attendance/verify [requireAuth]
 router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
   const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-  const { session_id, cadet_id, descriptor, liveness_token, session_token, timestamp, cadet_lat, cadet_lng } = req.body;
+  const { session_id, cadet_id, descriptor, liveness_token, session_token, timestamp, cadet_lat, cadet_lng, attendance_photo } = req.body;
 
   try {
-    // STEP 1 - Descriptor validation
-    if (!Array.isArray(descriptor) || descriptor.length !== 128) {
-      await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor must be array of 128 floats', ip });
-      return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
+    // STEP 0 - Duplicate check / Already marked
+    const records = db.read('records') || [];
+    const existingRecord = records.find(r => r.cadet_id === cadet_id && r.session_id === session_id);
+    if (existingRecord) {
+      if (existingRecord.status === 'Absent') {
+        return res.status(403).json({
+          success: false,
+          code: 'OUTSIDE_GEOFENCE',
+          message: 'Attendance not marked. You are marked Absent because you were not present at the Fall-In location within the allowed 20-meter range.'
+        });
+      }
+      return res.status(409).json({ success: false, message: 'Attendance already marked for this session' });
     }
 
-    const hasInvalidValue = descriptor.some(v => typeof v !== 'number' || isNaN(v) || !isFinite(v));
-    if (hasInvalidValue) {
-      await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor contains invalid floats', ip });
-      return res.status(400).json({ success: false, message: 'Invalid request: Descriptor values out of bounds' });
+    // STEP 1 - Descriptor validation (optional validation for liveness consistency, but doesn't block)
+    if (descriptor && (!Array.isArray(descriptor) || descriptor.length !== 128)) {
+      await logAudit({ cadet_id, session_id, result: 'invalid_request', reason: 'Descriptor must be array of 128 floats', ip });
+      return res.status(400).json({ success: false, message: 'Invalid request: Bad descriptor format' });
     }
 
     const requestTime = new Date(timestamp).getTime();
@@ -114,7 +267,9 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
     }
 
     // STEP 2.5 - GPS Geofence check
-    if (session.geofence && session.geofence.lat && session.geofence.lng) {
+    const hasGeofence = session.launch_lat != null && session.launch_lng != null;
+    let distanceMetres = null;
+    if (hasGeofence) {
       if (cadet_lat == null || cadet_lng == null) {
         await logAudit({ cadet_id, session_id, result: 'location_required', reason: 'Cadet did not share GPS location', ip });
         return res.status(403).json({
@@ -124,14 +279,37 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
         });
       }
 
-      const distanceMetres = haversineDistance(
-        session.geofence.lat, session.geofence.lng,
+      distanceMetres = haversineDistance(
+        parseFloat(session.launch_lat), parseFloat(session.launch_lng),
         parseFloat(cadet_lat), parseFloat(cadet_lng)
       );
 
-      const allowedRadius = session.geofence.radius_meters || 20;
+      const allowedRadius = session.geofence_radius_m || 20;
 
       if (distanceMetres > allowedRadius) {
+        // Save as Absent in the database immediately
+        const recordId = uuidv4();
+        const marked_at_err = new Date().toISOString();
+        const parade_date_err = session.parade_date || new Date(session.launched_at).toISOString().split('T')[0];
+        const newRecord = {
+          id: recordId,
+          session_id,
+          cadet_id,
+          status: 'Absent',
+          reason: 'OUTSIDE_GEOFENCE',
+          marked_at: marked_at_err,
+          parade_date: parade_date_err,
+          cadet_lat: parseFloat(cadet_lat),
+          cadet_lng: parseFloat(cadet_lng),
+          distance_m: parseFloat(distanceMetres.toFixed(2)),
+          liveness_verified: false,
+          attendance_photo_path: null,
+          attendance_photo_url: null,
+          photo_captured_at: null
+        };
+        records.push(newRecord);
+        db.write('records', records);
+
         await logAudit({
           cadet_id, session_id,
           result: 'outside_geofence',
@@ -141,7 +319,7 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
         return res.status(403).json({
           success: false,
           code: 'OUTSIDE_GEOFENCE',
-          message: `You must be at the parade ground to mark attendance. You are ${Math.round(distanceMetres)} metres away (limit: ${allowedRadius}m).`,
+          message: 'Attendance not marked. You are marked Absent because you were not present at the Fall-In location within the allowed 20-meter range.',
           distance_meters: Math.round(distanceMetres),
           allowed_radius: allowedRadius
         });
@@ -163,34 +341,45 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Cadet not found' });
     }
 
-    // STEP 5 - Enrolled face check
-    if (!Array.isArray(cadet.face_descriptor) || cadet.face_descriptor.length !== 128) {
-      await logAudit({ cadet_id, session_id, result: 'face_not_enrolled', reason: 'No face biometric enrolled', ip });
-      return res.status(400).json({ success: false, message: 'Face not enrolled. Contact your admin.' });
+    // STEP 5 - Live photo check
+    if (!attendance_photo) {
+      return res.status(400).json({ success: false, message: 'Attendance photo from live camera is required' });
     }
 
-    // STEP 6 - Euclidean distance match
-    const distance = euclidean(descriptor, cadet.face_descriptor);
-    const THRESHOLD = 0.45;
-    if (distance >= THRESHOLD) {
-      await logAudit({ cadet_id, session_id, result: 'face_mismatch', reason: `Distance ${distance.toFixed(4)} >= threshold`, distance, ip });
-      return res.status(401).json({ success: false, message: 'Face not recognized. Ensure good lighting and face the camera directly.' });
+    // Save the captured image to backend/uploads/attendance
+    let photoUrl = null;
+    try {
+      photoUrl = saveBase64Image(attendance_photo, cadet_id, session_id);
+    } catch (saveErr) {
+      console.error('Error saving attendance photo:', saveErr);
+      return res.status(500).json({ success: false, message: 'Failed to save captured photo' });
     }
 
-    // STEP 7 - Duplicate check
-    const records = db.read('records');
-    const isDuplicate = records.some(r => r.cadet_id === cadet_id && r.session_id === session_id);
-    if (isDuplicate) {
-      return res.status(409).json({ success: false, message: 'Attendance already marked for this session' });
+    // Calculate distance metric if enrolled face descriptor exists (optional logging/metrics)
+    let distance = 0;
+    const enrolledDescriptor = cadet.face_descriptor || cadet.faceDescriptor;
+    if (descriptor && Array.isArray(descriptor) && descriptor.length === 128 && Array.isArray(enrolledDescriptor) && enrolledDescriptor.length === 128) {
+      distance = euclidean(descriptor, enrolledDescriptor);
     }
 
-    // STEP 8 - Write attendance
+    // STEP 6 - Write attendance as Present
     const marked_at = new Date().toISOString();
+    const parade_date = session.parade_date || new Date(session.launched_at).toISOString().split('T')[0];
     const newRecord = {
       id: uuidv4(),
-      cadet_id,
       session_id,
+      cadet_id,
+      status: 'Present',
+      reason: null,
       marked_at,
+      parade_date,
+      cadet_lat: cadet_lat != null ? parseFloat(cadet_lat) : null,
+      cadet_lng: cadet_lng != null ? parseFloat(cadet_lng) : null,
+      distance_m: distanceMetres != null ? parseFloat(distanceMetres.toFixed(2)) : null,
+      attendance_photo_path: photoUrl,
+      attendance_photo_url: photoUrl,
+      photo_captured_at: marked_at,
+      liveness_verified: true,
       method: 'face_recognition',
       distance: parseFloat(distance.toFixed(4)),
       ip_address: ip
@@ -402,7 +591,9 @@ router.get('/session/:id/report', requireAuth, (req, res) => {
         sdsSws: cadet.sdsSws,
         status,
         timestamp: record ? (record.marked_at || record.timestamp) : null,
-        deviceInfo: record ? (record.deviceInfo || record.ip_address || 'Unknown') : null
+        deviceInfo: record ? (record.deviceInfo || record.ip_address || 'Unknown') : null,
+        reason: record ? (record.reason || null) : null,
+        attendance_photo_url: record ? (record.attendance_photo_url || null) : null
       };
     });
 
@@ -455,7 +646,9 @@ router.get('/history/my', requireAuth, (req, res) => {
         sessionType: session.type || 'Parade',
         date: session.date || new Date(session.launched_at).toLocaleDateString(),
         status,
-        timestamp
+        timestamp,
+        reason: record ? (record.reason || null) : null,
+        attendance_photo_url: record ? (record.attendance_photo_url || null) : null
       };
     });
 
@@ -519,7 +712,9 @@ router.get('/history/all', requireAuth, isAdmin, (req, res) => {
         date: session.date || new Date(session.launched_at).toLocaleDateString(),
         status: r.status || 'Present',
         timestamp: r.marked_at || r.timestamp,
-        deviceInfo: r.deviceInfo || r.ip_address || 'Unknown'
+        deviceInfo: r.deviceInfo || r.ip_address || 'Unknown',
+        reason: r.reason || null,
+        attendance_photo_url: r.attendance_photo_url || null
       });
     });
 

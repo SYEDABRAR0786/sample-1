@@ -1,48 +1,55 @@
-const CACHE_NAME = 'ait-ncc-cache-v1';
-const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
-  '/ncc-logo.png',
-  '/ait-campus.png',
-  '/manifest.json'
-];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch((err) => {
-        console.warn('Caching assets during install skipped:', err);
-      });
-    })
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            return caches.delete(cache);
-          }
-        })
-      );
-    })
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', (event) => {
-  // Let network handle non-GET or API routes
-  if (event.request.method !== 'GET' || event.request.url.includes('/api/')) {
-    return;
+self.addEventListener('push', function(event) {
+  let data = { title: 'NCC Notice Alert', body: 'A new circular has been posted.' };
+  
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch (e) {
+      data = { title: 'NCC Notice Alert', body: event.data.text() };
+    }
   }
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      return cachedResponse || fetch(event.request).catch(() => {
-        return caches.match('/index.html');
-      });
+
+  const options = {
+    body: data.body,
+    icon: '/ncc-logo.png',
+    badge: '/ncc-logo.png',
+    tag: data.tag || 'ncc-notice-alert',
+    data: data.data || {},
+    vibrate: [200, 100, 200],
+    actions: [
+      { action: 'view', title: 'Open Notice Board' }
+    ]
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, options)
+  );
+});
+
+self.addEventListener('notificationclick', function(event) {
+  event.notification.close();
+  
+  // URL to redirect (e.g. /dashboard or specific dashboard tab)
+  const redirectUrl = '/';
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(windowClients) {
+      // If we already have a window open, focus it
+      for (let i = 0; i < windowClients.length; i++) {
+        const client = windowClients[i];
+        if (client.url.includes(self.location.origin) && 'focus' in client) {
+          client.focus();
+          if ('navigate' in client) {
+            client.navigate(redirectUrl);
+          }
+          return;
+        }
+      }
+      
+      // If no window is open, open a new one
+      if (clients.openWindow) {
+        return clients.openWindow(redirectUrl);
+      }
     })
   );
 });

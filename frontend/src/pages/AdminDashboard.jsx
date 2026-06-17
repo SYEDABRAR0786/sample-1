@@ -5,7 +5,7 @@ import {
   CheckSquare, Bell, Shield, LogOut, ChevronRight,
   TrendingUp, Award, UserCheck, UserPlus, 
   Search, Download, Trash2, Loader, AlertTriangle, Mail,
-  Camera
+  Camera, Eye, Check, X
 } from 'lucide-react';
 import api, { BACKEND_URL } from '../utils/api';
 import SessionControl from './admin/SessionControl';
@@ -59,6 +59,9 @@ export default function AdminDashboard() {
   const [duties, setDuties] = useState([]);
   const [camps, setCamps] = useState([]);
   const [notices, setNotices] = useState([]);
+  const [selectedReceiptNotice, setSelectedReceiptNotice] = useState(null);
+  const [receiptsList, setReceiptsList] = useState([]);
+  const [loadingReceipts, setLoadingReceipts] = useState(false);
   const [auditLogs, setAuditLogs] = useState([]);
   const [smsLogs, setSmsLogs] = useState([]);
   const [contactMessages, setContactMessages] = useState([]);
@@ -336,6 +339,23 @@ export default function AdminDashboard() {
       setActionLoading(false);
     }
   };
+
+  const handleViewReceipts = async (notice) => {
+    setSelectedReceiptNotice(notice);
+    setLoadingReceipts(true);
+    setReceiptsList([]);
+    try {
+      const res = await api.get(`/notices/${notice.id}/receipts`);
+      if (res.success) {
+        setReceiptsList(res.receipts);
+      }
+    } catch (err) {
+      console.error('Error fetching receipts:', err);
+    } finally {
+      setLoadingReceipts(false);
+    }
+  };
+
 
   // Assign Duty
   const handleAssignDuty = async (e) => {
@@ -1012,8 +1032,91 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                 )}
+
+                {/* Notice Read Receipts Modal Overlay */}
+                {selectedReceiptNotice && (
+                  <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-fadeIn">
+                    <div className="relative bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[85vh]">
+                      {/* Header */}
+                      <div className="p-5 bg-navy text-white flex items-center justify-between">
+                        <div>
+                          <h3 className="font-bold font-rajdhani text-sm uppercase tracking-wider">Notice Read Receipts</h3>
+                          <p className="text-[10px] text-gray-300 font-inter truncate w-64 mt-0.5">{selectedReceiptNotice.title}</p>
+                        </div>
+                        <button
+                          onClick={() => setSelectedReceiptNotice(null)}
+                          className="text-gray-300 hover:text-white p-1 hover:bg-white/10 rounded-lg cursor-pointer"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+
+                      {/* Content */}
+                      <div className="p-5 overflow-y-auto flex-1 text-xxs font-inter">
+                        {loadingReceipts ? (
+                          <div className="py-12 flex flex-col items-center justify-center space-y-3">
+                            <Loader className="animate-spin text-gold" size={32} />
+                            <span className="text-gray-400 font-bold uppercase tracking-wider animate-pulse">Loading Receipts...</span>
+                          </div>
+                        ) : receiptsList.length === 0 ? (
+                          <div className="py-12 text-center text-gray-400 italic">No approved cadets enrolled to display receipts.</div>
+                        ) : (
+                          <div className="space-y-3">
+                            {/* Summary headers */}
+                            <div className="flex items-center justify-between text-navy bg-gray-50 border border-gray-200/50 p-3 rounded-xl mb-4 text-[10px] font-bold">
+                              <span>Total Cadets: {receiptsList.length}</span>
+                              <span className="text-green-600">Read: {receiptsList.filter(r => r.read).length}</span>
+                              <span className="text-ncc-red">Unread: {receiptsList.filter(r => !r.read).length}</span>
+                            </div>
+
+                            <div className="border border-gray-150 rounded-xl overflow-hidden">
+                              <table className="w-full text-left text-xxs border-collapse">
+                                <thead className="bg-gray-50 border-b border-gray-150 font-bold uppercase text-navy">
+                                  <tr>
+                                    <th className="p-2.5">Cadet Name / Reg No</th>
+                                    <th className="p-2.5">Squad</th>
+                                    <th className="p-2.5 text-center">Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-150">
+                                  {receiptsList.map(r => (
+                                    <tr key={r.cadetId} className="hover:bg-gray-50/50">
+                                      <td className="p-2.5">
+                                        <p className="font-bold text-navy uppercase">{r.fullName}</p>
+                                        <p className="text-[9px] text-gray-400 mt-0.5">{r.regimentalNumber} • {r.rank}</p>
+                                      </td>
+                                      <td className="p-2.5 font-semibold text-gray-600">{r.sdsSws}</td>
+                                      <td className="p-2.5">
+                                        {r.read ? (
+                                          <div className="flex flex-col items-center justify-center">
+                                            <span className="px-1.5 py-0.5 bg-green-100 text-green-700 font-bold uppercase rounded flex items-center space-x-1 shrink-0 scale-90">
+                                              <Check size={8} />
+                                              <span>Read</span>
+                                            </span>
+                                            <span className="text-[8px] text-gray-400 mt-0.5 text-center">{new Date(r.readAt).toLocaleDateString()} {new Date(r.readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                          </div>
+                                        ) : (
+                                          <div className="text-center">
+                                            <span className="px-1.5 py-0.5 bg-gray-100 text-gray-400 font-bold uppercase rounded inline-block scale-90">
+                                              Unread
+                                            </span>
+                                          </div>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
+
 
             {/* TAB 3: ATTENDANCE */}
             {activeTab === 'attendance' && (
@@ -1566,7 +1669,7 @@ export default function AdminDashboard() {
                   ) : (
                     <div class="space-y-4 max-h-[500px] overflow-y-auto pr-2">
                       {notices.map(n => (
-                        <div key={n.id} class="p-4 bg-[#F8F9FA] border border-gray-100 rounded-xl flex items-start justify-between relative">
+                        <div key={n.id} class="p-4 bg-[#F8F9FA] border border-gray-100 rounded-xl flex items-start justify-between relative shadow-sm">
                           <div class="space-y-1">
                             <div class="flex items-center space-x-2 text-xxs text-gray-400">
                               <span>{n.date}</span>
@@ -1579,16 +1682,25 @@ export default function AdminDashboard() {
                               {n.description}
                             </p>
                             
-                            {n.attachmentUrl && (
-                              <a 
-                                href={`${BACKEND_URL}${n.attachmentUrl}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                class="text-[10px] font-bold text-gold hover:underline block pt-2"
+                            <div className="flex items-center space-x-4 pt-2">
+                              {n.attachmentUrl && (
+                                <a 
+                                  href={`${BACKEND_URL}${n.attachmentUrl}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  class="text-[10px] font-bold text-gold hover:underline block"
+                                >
+                                  View Attachment
+                                </a>
+                              )}
+                              <button
+                                onClick={() => handleViewReceipts(n)}
+                                className="flex items-center space-x-1.5 text-[10px] font-bold text-[#4B5563] hover:text-gold cursor-pointer bg-white border border-gray-200 px-2 py-1 rounded shadow-sm hover:shadow transition-all"
                               >
-                                View Attachment Circular
-                              </a>
-                            )}
+                                <Eye size={11} className="text-gray-400" />
+                                <span>{n.readCount || 0} Read Receipts</span>
+                              </button>
+                            </div>
                           </div>
                           
                           <button

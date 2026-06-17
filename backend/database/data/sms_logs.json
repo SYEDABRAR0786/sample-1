@@ -58,5 +58,55 @@
     "message": "ENROLLMENT APPROVED: Congratulations Cadet Test Biometric Cadet! Your AIT Pune NCC enrollment has been approved. You can now login to your cadet portal.",
     "status": "Delivered (Twilio)",
     "timestamp": "2026-06-07T07:10:03.071Z"
+  },
+  {
+    "id": "7",
+    "createdAt": "2026-06-16T08:55:06.002Z",
+    "updatedAt": "2026-06-16T08:55:06.002Z",
+    "mobileNumber": "9876543210",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Integration Test Parade at 02:25 PM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-16T08:55:06.001Z"
+  },
+  {
+    "id": "8",
+    "createdAt": "2026-06-16T11:16:54.921Z",
+    "updatedAt": "2026-06-16T11:16:54.921Z",
+    "mobileNumber": "1234567890",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Test parade session at 04:46 PM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-16T11:16:54.920Z"
+  },
+  {
+    "id": "9",
+    "createdAt": "2026-06-16T14:40:12.485Z",
+    "updatedAt": "2026-06-16T14:40:12.485Z",
+    "mobileNumber": "1234567890",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Parade Drill Alpha at 08:10 PM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-16T14:40:12.484Z"
+  },
+  {
+    "id": "10",
+    "createdAt": "2026-06-16T15:13:14.155Z",
+    "updatedAt": "2026-06-16T15:13:14.155Z",
+    "mobileNumber": "1234567890",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Live Drill Test at 08:43 PM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-16T15:13:14.153Z"
+  },
+  {
+    "id": "11",
+    "createdAt": "2026-06-17T02:42:59.406Z",
+    "updatedAt": "2026-06-17T02:42:59.406Z",
+    "mobileNumber": "1234567890",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Test Integration Parade at 08:12 AM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-17T02:42:59.404Z"
   }
 ]

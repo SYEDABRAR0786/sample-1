@@ -6,20 +6,20 @@ import {
 } from 'lucide-react';
 import useSession from '../../hooks/useSession';
 import useFaceApi from '../../hooks/useFaceApi';
-import useLiveness from '../../hooks/useLiveness';
 import api from '../../utils/api';
 
 export default function AttendanceScan() {
   const navigate = useNavigate();
   const { session, timeRemaining, isActive, isExpiringSoon, loading: sessionLoading, refetch } = useSession();
   const { modelsLoaded, loadingStatus, loadError, loadModels, detectFace, getFaceLandmarks, validateDescriptor } = useFaceApi();
-  // Removed useLiveness as we are replacing it with 3-sec auto-capture
 
   // Set bypassLiveness if query param is present
-  const searchParams = new URLSearchParams(window.location.search);
-  if (searchParams.get('bypassLiveness') === 'true') {
-    window.bypassLiveness = true;
-  }
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('bypassLiveness') === 'true') {
+      window.bypassLiveness = true;
+    }
+  }, []);
 
   // Cadet Info
   const [cadetUser] = useState(() => {
@@ -93,35 +93,95 @@ export default function AttendanceScan() {
   }, []);
 
   const handleBeginScan = async () => {
-    if (tokenInput.length !== 8) return;
+    if (tokenInput.length !== 4) return;
     setErrorMessage('');
     setLocationError('');
     setPhase(3);
     setStatusText('Acquiring your location...');
 
-    // --- Step 0: Get GPS location first ---
+    // 1. Fetch Cadet GPS first (without camera)
+    let coords = null;
     try {
-      const coords = await new Promise((resolve, reject) => {
+      coords = await new Promise((resolve, reject) => {
         if (!navigator.geolocation) {
-          resolve(null); // no geolocation support — backend will decide
+          reject(new Error('Geolocation not supported'));
           return;
         }
         navigator.geolocation.getCurrentPosition(
           (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-          () => resolve(null), // denied — let backend handle
+          (err) => reject(err),
           { enableHighAccuracy: true, timeout: 8000 }
         );
       });
       setCadetLocation(coords);
-    } catch {
-      setCadetLocation(null);
+    } catch (gpsErr) {
+      console.error('GPS acquisition failed:', gpsErr);
+      setVerificationResult({
+        success: false,
+        code: 'LOCATION_REQUIRED',
+        message: 'Location access is required to mark attendance. Please enable GPS and try again.'
+      });
+      setPhase(6);
+      return;
+    }
+
+    // 2. Send token + GPS to backend for validation
+    setStatusText('Validating your location...');
+    try {
+      const eligibilityRes = await api.post('/attendance/check-eligibility', {
+        session_id: session.session_id,
+        cadet_id: cadetId,
+        session_token: tokenInput,
+        cadet_lat: coords.lat,
+        cadet_lng: coords.lng
+      });
+
+      if (eligibilityRes.marked_absent) {
+        setVerificationResult({
+          success: false,
+          code: 'ABSENT_GEOFENCE',
+          message: 'Attendance not marked. You are marked Absent because you were not present at the Fall-In location within the allowed 20-meter range.'
+        });
+        setPhase(6);
+        return;
+      }
+
+      if (!eligibilityRes.eligible) {
+        throw new Error(eligibilityRes.message || 'Verification eligibility check failed');
+      }
+    } catch (err) {
+      console.error('Check eligibility failed:', err);
+      let code = 500;
+      const errMsg = err.message || '';
+      if (errMsg.includes('already')) code = 409;
+      else if (errMsg.includes('token') || errMsg.includes('Token') || errMsg.includes('session')) code = 400;
+      else if (errMsg.includes('Location access') || err.code === 'LOCATION_REQUIRED') code = 'LOCATION_REQUIRED';
+
+      setVerificationResult({
+        success: false,
+        code,
+        message: errMsg || 'Verification check failed'
+      });
+      setPhase(6);
+      return;
+    }
+
+    // 3. Continue to camera + liveness + photo capture flow
+    if (window.bypassLiveness) {
+      setCameraActive(true);
+      setStatusText('Bypassing camera for automated test...');
+      setPhase(4);
+      runLivenessChallenge(null);
+      return;
     }
 
     try {
-      // 1. Load models
+      // Load models
+      setStatusText('Loading face-api models...');
       await loadModels();
 
-      // 2. Start webcam
+      // Start webcam
+      setStatusText('Initializing camera...');
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: 'user' }
       });
@@ -139,15 +199,17 @@ export default function AttendanceScan() {
       runLivenessChallenge(stream);
     } catch (err) {
       console.error(err);
-      setErrorMessage(err.message || 'Webcam access failed. Please verify camera permissions.');
-      setPhase(2);
+      setVerificationResult({
+        success: false,
+        code: 'CAMERA_FAIL',
+        message: err.message || 'Webcam access failed. Please verify camera permissions.'
+      });
+      setPhase(6);
       stopCamera();
     }
   };
 
   const runLivenessChallenge = async (activeStream) => {
-    if (!videoRef.current) return;
-
     if (window.bypassLiveness) {
       console.log('Bypassing liveness for automated test...');
       setTimeout(async () => {
@@ -172,72 +234,170 @@ export default function AttendanceScan() {
       return;
     }
 
-    // Auto-capture flow matching FaceEnrollment
+    if (!videoRef.current) return;
+    
+    // Blink-based EAR liveness check
     setPhase(4);
     setAutoProgress(0);
-    setAutoInstruction('Keep face inside frame');
-    await new Promise(r => setTimeout(r, 1000));
-    if (!streamRef.current) return;
-    
-    setAutoInstruction('Look at camera');
-    setAutoProgress(33);
-    await new Promise(r => setTimeout(r, 1000));
-    if (!streamRef.current) return;
-    
-    setAutoInstruction('Hold still for 3 seconds');
-    setAutoProgress(66);
-    await new Promise(r => setTimeout(r, 1000));
-    if (!streamRef.current) return;
-    
-    setAutoInstruction('Capturing automatically...');
-    setAutoProgress(90);
-    
+    setAutoInstruction('Initializing liveness detection...');
+
     try {
+      await loadModels();
+
+      const video = videoRef.current;
+      if (!video) throw new Error('Video element not found.');
+
+      // Eye Aspect Ratio (EAR) helper
+      const getEAR = (pts) => {
+        const px = (p) => (p.x !== undefined ? p.x : (p._x !== undefined ? p._x : 0));
+        const py = (p) => (p.y !== undefined ? p.y : (p._y !== undefined ? p._y : 0));
+        const d = (a, b) => Math.sqrt((px(a) - px(b)) ** 2 + (py(a) - py(b)) ** 2);
+        return (d(pts[1], pts[5]) + d(pts[2], pts[4])) / (2 * d(pts[0], pts[3]));
+      };
+
+      let blinkPhase = 0; // 0: eyes open, 1: eyes closed, 2: eyes open again (blink complete)
+      let eyeWasOpen = false;
+      let eyeClosedFrames = 0;
       const descriptors = [];
-      // Capture 3 frames like enrollment
-      for (let i = 0; i < 3; i++) {
-        if (!streamRef.current) return;
-        const result = await detectFace(videoRef.current);
-        if (result && result.descriptor) {
-          descriptors.push(result.descriptor);
+      const startTime = Date.now();
+      const timeoutDuration = 20000; // 20 seconds timeout
+      let frameId = null;
+
+      const loop = async () => {
+        // Stop loop if camera stopped
+        if (!streamRef.current) {
+          if (frameId) cancelAnimationFrame(frameId);
+          return;
         }
-        await new Promise(resolve => setTimeout(resolve, 400));
-      }
 
-      if (!streamRef.current) return;
+        const elapsed = Date.now() - startTime;
+        if (elapsed >= timeoutDuration) {
+          console.error('Liveness detection timed out.');
+          setVerificationResult({
+            success: false,
+            code: 403,
+            message: 'Liveness check timed out. Please face the camera and blink when prompted.'
+          });
+          setPhase(6);
+          stopCamera();
+          return;
+        }
 
-      if (descriptors.length < 2) {
-        throw new Error('Face not detected. Retry.');
-      }
+        setAutoProgress(Math.min(90, Math.round((elapsed / timeoutDuration) * 90)));
 
-      setAutoProgress(100);
-      
-      // Average descriptors
-      const avg = new Float32Array(128);
-      for (let j = 0; j < 128; j++) {
-        let sum = 0;
-        for (let i = 0; i < descriptors.length; i++) sum += descriptors[i][j];
-        avg[j] = sum / descriptors.length;
-      }
+        // Ensure video is playing and has enough data
+        if (video.readyState >= 3) {
+          try {
+            const result = await detectFace(video);
+            if (result) {
+              if (result.descriptor) {
+                descriptors.push(result.descriptor);
+              }
+              
+              if (!result.landmarks || !result.landmarks.positions) {
+                setAutoInstruction('Position your face clearly in the circle');
+                frameId = requestAnimationFrame(loop);
+                return;
+              }
 
-      if (!validateDescriptor(avg)) {
-        throw new Error('Invalid face match metrics.');
-      }
+              const positions = result.landmarks.positions;
+              const leftEyePts = positions.slice(36, 42);
+              const rightEyePts = positions.slice(42, 48);
 
-      // Fetch liveness token to satisfy backend requirement
-      const res = await api.post('/attendance/liveness-complete', { cadet_id: cadetId });
-      if (!res.token) throw new Error('Could not retrieve token');
-      
-      // Submit
-      setPhase(5);
-      captureFaceAndSubmit(res.token, Array.from(avg));
+              const leftEAR = getEAR(leftEyePts);
+              const rightEAR = getEAR(rightEyePts);
+              const avgEAR = (leftEAR + rightEAR) / 2;
+
+              const BLINK_THRESHOLD = 0.20;
+              const OPEN_THRESHOLD = 0.24;
+
+              if (blinkPhase === 0) {
+                setAutoInstruction('Blink your eyes to verify liveness');
+                if (avgEAR > OPEN_THRESHOLD) {
+                  eyeWasOpen = true;
+                }
+                if (eyeWasOpen && avgEAR < BLINK_THRESHOLD) {
+                  blinkPhase = 1;
+                  eyeClosedFrames = 1;
+                }
+              } else if (blinkPhase === 1) {
+                setAutoInstruction('Detecting blink... hold still');
+                if (avgEAR < BLINK_THRESHOLD) {
+                  eyeClosedFrames++;
+                }
+                if (avgEAR > OPEN_THRESHOLD) {
+                  blinkPhase = 2;
+                }
+              }
+
+              if (blinkPhase === 2) {
+                if (descriptors.length < 1) {
+                  // Reset blink state and instruct retry
+                  blinkPhase = 0;
+                  eyeWasOpen = false;
+                  eyeClosedFrames = 0;
+                  setAutoInstruction('Blink detected, but face not stable. Position clearly and blink again.');
+                  frameId = requestAnimationFrame(loop);
+                  return;
+                }
+
+                setAutoInstruction('Liveness verified! Mark attendance...');
+                setAutoProgress(100);
+
+                // Average descriptors
+                const avg = new Float32Array(128);
+                for (let j = 0; j < 128; j++) {
+                  let sum = 0;
+                  for (let i = 0; i < descriptors.length; i++) sum += descriptors[i][j];
+                  avg[j] = sum / descriptors.length;
+                }
+
+                if (!validateDescriptor(avg)) {
+                  // Reset blink state and instruct retry
+                  blinkPhase = 0;
+                  eyeWasOpen = false;
+                  eyeClosedFrames = 0;
+                  setAutoInstruction('Invalid face metrics. Position clearly and blink again.');
+                  frameId = requestAnimationFrame(loop);
+                  return;
+                }
+
+                const tokenRes = await api.post('/attendance/liveness-complete', { cadet_id: cadetId });
+                if (!tokenRes.token) {
+                  throw new Error('Liveness check completed, but token validation failed.');
+                }
+
+                setLivenessToken(tokenRes.token);
+                setPhase(5);
+                try {
+                  await captureFaceAndSubmit(tokenRes.token, Array.from(avg));
+                } catch (captureErr) {
+                  console.error('[Liveness check submission error]:', captureErr);
+                  throw captureErr;
+                }
+                return;
+              }
+            } else {
+              setAutoInstruction('Position your face clearly in the circle');
+            }
+          } catch (err) {
+            console.error('[Liveness Loop Frame Error]:', err);
+            // Allow loop to continue to next frame without throwing or silent freeze
+          }
+        }
+
+        frameId = requestAnimationFrame(loop);
+      };
+
+      // Start detection loop
+      frameId = requestAnimationFrame(loop);
 
     } catch (err) {
-      console.error(err);
+      console.error('Liveness check initialization failed:', err);
       setVerificationResult({
         success: false,
-        code: err.message.includes('detected') ? 'FACE_NOT_DETECTED' : 403,
-        message: err.message || 'Face capture failed. Please try again.'
+        code: 'FACE_NOT_DETECTED',
+        message: err.message || 'Liveness check failed. Please try again.'
       });
       setPhase(6);
       stopCamera();
@@ -248,8 +408,11 @@ export default function AttendanceScan() {
     if (isSubmitting) return;
     setIsSubmitting(true);
     setStatusText('Align face with camera for scan...');
+    
     try {
       let descriptor;
+      let base64Photo = '';
+
       if (mockDesc) {
         descriptor = mockDesc;
       } else {
@@ -263,8 +426,28 @@ export default function AttendanceScan() {
 
         descriptor = Array.from(result.descriptor);
       }
+
       if (!validateDescriptor(descriptor)) {
         throw new Error('Invalid descriptor matching metrics.');
+      }
+
+      // Capture live photo/frame from video element
+      if (videoRef.current && !window.bypassLiveness) {
+        const video = videoRef.current;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        const ctx = canvas.getContext('2d');
+        
+        // Mirror the canvas context since the front camera display is mirrored
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        base64Photo = canvas.toDataURL('image/jpeg', 0.85);
+      } else if (window.bypassLiveness) {
+        // Mock image for bypass liveness
+        base64Photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       }
 
       setStatusText('Verifying identity with secure server...');
@@ -282,7 +465,8 @@ export default function AttendanceScan() {
         timestamp: new Date().toISOString(),
         // GPS coordinates for geofence check
         cadet_lat: cadetLocation?.lat ?? null,
-        cadet_lng: cadetLocation?.lng ?? null
+        cadet_lng: cadetLocation?.lng ?? null,
+        attendance_photo: base64Photo
       });
 
       if (verifyRes.success) {
@@ -297,14 +481,14 @@ export default function AttendanceScan() {
       }
       setPhase(6);
     } catch (err) {
-      console.error(err);
+      console.error('[Attendance Biometric Submission error]:', err);
       stopCamera();
       
       // Determine error code
       let code = 500;
-      if (err.message.includes('recognized') || err.message.includes('recognized') || err.message.includes('match')) code = 401;
-      else if (err.message.includes('outside') || err.message.includes('parade ground') || err.message.includes('OUTSIDE_GEOFENCE')) code = 'GEOFENCE';
-      else if (err.message.includes('Location access')) code = 'LOCATION_REQUIRED';
+      if (err.message.includes('recognized') || err.message.includes('match')) code = 401;
+      else if (err.message.includes('outside') || err.message.includes('parade ground') || err.message.includes('OUTSIDE_GEOFENCE')) code = 'ABSENT_GEOFENCE';
+      else if (err.message.includes('Location access') || err.message.includes('LOCATION_REQUIRED')) code = 'LOCATION_REQUIRED';
       else if (err.message.includes('Security') || err.message.includes('Liveness') || err.message.includes('token')) code = 403;
       else if (err.message.includes('already')) code = 409;
       else if (err.message.includes('detected')) code = 'FACE_NOT_DETECTED';
@@ -420,8 +604,8 @@ export default function AttendanceScan() {
                   <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Parade Verbal Session Token</label>
                   <input
                     type="text"
-                    maxLength={8}
-                    placeholder="ENTER 8-CHAR TOKEN"
+                    maxLength={4}
+                    placeholder="ENTER 4-DIGIT TOKEN"
                     value={tokenInput}
                     onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
                     className="w-full p-3 bg-[#F8F9FA] border border-gray-200 rounded-xl font-mono text-center font-bold tracking-widest text-sm focus:border-gold focus:outline-none transition-all"
@@ -447,9 +631,9 @@ export default function AttendanceScan() {
 
                 <button
                   onClick={handleBeginScan}
-                  disabled={tokenInput.length !== 8}
+                  disabled={tokenInput.length !== 4}
                   className={`w-full py-3 text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer ${
-                    tokenInput.length === 8 
+                    tokenInput.length === 4 
                       ? 'bg-navy hover:bg-gold' 
                       : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                   }`}
@@ -480,13 +664,13 @@ export default function AttendanceScan() {
                     muted
                     className="w-full h-full object-cover transform -scale-x-100"
                   />
-                  
-                  {/* challenge type badge overlays */}
-                  <div className="absolute inset-x-0 bottom-4 text-center">
-                    <span className="bg-navy/85 border border-gold/40 text-gold font-bold text-xxs px-3 py-1 rounded-full uppercase tracking-wider">
-                      Liveness Test
-                    </span>
-                  </div>
+                </div>
+                
+                {/* challenge type badge overlays */}
+                <div className="text-center">
+                  <span className="bg-navy/85 border border-gold/40 text-gold font-bold text-xxs px-3 py-1 rounded-full uppercase tracking-wider">
+                    Liveness Test
+                  </span>
                 </div>
 
                 <div className="w-full text-center space-y-2">
@@ -580,20 +764,22 @@ export default function AttendanceScan() {
                 )}
 
                 {/* GEOFENCE BLOCKED */}
-                {verificationResult.code === 'GEOFENCE' && (
+                {(verificationResult.code === 'GEOFENCE' || verificationResult.code === 'ABSENT_GEOFENCE') && (
                   <div className="space-y-4">
                     <div className="h-16 w-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
                       <MapPin className="h-9 w-9 text-ncc-red" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">Not at Parade Ground</h3>
+                      <h3 className="text-sm font-bold text-navy uppercase tracking-wider">{verificationResult.code === 'ABSENT_GEOFENCE' ? 'Absent (Out of Range)' : 'Not at Parade Ground'}</h3>
                       <p className="text-xxs text-gray-500 max-w-[280px] mx-auto mt-1 leading-relaxed">
                         {verificationResult.message}
                       </p>
                     </div>
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xxs text-ncc-red font-semibold max-w-[280px] mx-auto">
-                      📍 You must physically be at the parade ground within {verificationResult.allowed_radius || 20}m to mark attendance.
-                    </div>
+                    {verificationResult.code === 'GEOFENCE' && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xxs text-ncc-red font-semibold max-w-[280px] mx-auto">
+                        📍 You must physically be at the parade ground within {verificationResult.allowed_radius || 20}m to mark attendance.
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -613,7 +799,7 @@ export default function AttendanceScan() {
                 )}
 
                 {/* RETRY BUTTON FOR FAILURES */}
-                {verificationResult.code !== 200 && verificationResult.code !== 409 && (
+                {verificationResult.code !== 200 && verificationResult.code !== 409 && verificationResult.code !== 'ABSENT_GEOFENCE' && (
                   <button
                     onClick={handleRetry}
                     className="w-full max-w-sm py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer mx-auto block"
@@ -622,7 +808,7 @@ export default function AttendanceScan() {
                   </button>
                 )}
 
-                {(verificationResult.code === 200 || verificationResult.code === 409) ? (
+                {(verificationResult.code === 200 || verificationResult.code === 409 || verificationResult.code === 'ABSENT_GEOFENCE') ? (
                   <button
                     onClick={() => navigate(-1)}
                     className="w-full max-w-sm py-2.5 bg-navy hover:bg-gold text-white font-bold text-xxs uppercase rounded-xl transition-all duration-200 shadow cursor-pointer mx-auto block"

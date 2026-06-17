@@ -7,6 +7,8 @@ import {
 import api, { BACKEND_URL } from '../utils/api';
 import AttendanceScan from './cadet/AttendanceScan';
 import FaceEnrollment from '../components/attendance/FaceEnrollment';
+import { subscribeToPushNotifications } from '../utils/pushSubscription';
+
 
 const formatBranchAndYear = (branch, year) => {
   if (!branch) return '';
@@ -61,6 +63,7 @@ export default function CadetDashboard() {
   const [duties, setDuties] = useState([]);
   const [camps, setCamps] = useState([]);
   const [notices, setNotices] = useState([]);
+  const [expandedNoticeId, setExpandedNoticeId] = useState(null);
 
   // Leave Form
   const [leaveFrom, setLeaveFrom] = useState('');
@@ -101,6 +104,7 @@ export default function CadetDashboard() {
     }
 
     loadCadetData(cadetUser.id);
+    subscribeToPushNotifications();
 
     // Pre-load face recognition models in background (handled by components now)
     setModelsLoaded(true);
@@ -339,6 +343,21 @@ export default function CadetDashboard() {
   const printIDCard = () => {
     window.print();
   };
+
+  const handleNoticeClick = async (notice) => {
+    setExpandedNoticeId(expandedNoticeId === notice.id ? null : notice.id);
+
+    if (!notice.read) {
+      try {
+        await api.post(`/notices/${notice.id}/read`);
+        // Update local notice read state
+        setNotices(prev => prev.map(n => n.id === notice.id ? { ...n, read: true } : n));
+      } catch (err) {
+        console.error('Error marking notice as read:', err);
+      }
+    }
+  };
+
 
   return (
     <div class="min-h-screen bg-[#F5F6F8] font-poppins flex flex-col lg:flex-row text-navy">
@@ -1107,32 +1126,46 @@ export default function CadetDashboard() {
                 ) : (
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
                     {notices.map(n => (
-                      <div key={n.id} class="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm relative flex flex-col justify-between font-inter text-xxs">
-                        {n.priority === 'Urgent' && (
+                      <div 
+                        key={n.id} 
+                        onClick={() => handleNoticeClick(n)}
+                        className={`bg-white p-5 rounded-2xl border shadow-sm relative flex flex-col justify-between font-inter text-xxs cursor-pointer hover:border-gold transition-all duration-200 ${
+                          !n.read ? 'border-l-4 border-l-gold border-gray-150' : 'border-gray-100'
+                        }`}
+                      >
+                        {n.priority === 'Urgent' ? (
                           <span class="absolute top-4 right-4 bg-ncc-red text-white text-[9px] px-1.5 py-0.5 rounded font-bold animate-pulse">
                             URGENT
                           </span>
-                        )}
+                        ) : (!n.read && (
+                          <span class="absolute top-4 right-4 h-2 w-2 rounded-full bg-gold animate-pulse"></span>
+                        ))}
                         <div class="space-y-2">
                           <div class="flex items-center space-x-1.5 text-gray-400 text-[10px]">
                             <Clock size={12} />
                             <span>{n.date}</span>
                           </div>
                           <h4 class="font-bold text-navy text-xs uppercase pr-12">{n.title}</h4>
-                          <p class="text-gray-500 leading-relaxed font-inter line-clamp-3">{n.description}</p>
+                          <p className={`text-gray-500 leading-relaxed font-inter transition-all ${
+                            expandedNoticeId === n.id ? '' : 'line-clamp-3'
+                          }`}>{n.description}</p>
                         </div>
                         
-                        {n.attachmentUrl && (
-                          <a
-                            href={`${BACKEND_URL}${n.attachmentUrl}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            class="mt-4 text-[10px] font-bold text-gold hover:underline flex items-center space-x-1"
-                          >
-                            <span>Download circular attachment</span>
-                            <ArrowRight size={10} />
-                          </a>
-                        )}
+                        <div className="mt-4 pt-2 border-t border-gray-50 flex items-center justify-between text-[10px] text-gray-400">
+                          <span>{expandedNoticeId === n.id ? 'Click to collapse' : 'Click to read full circular'}</span>
+                          {n.attachmentUrl && (
+                            <a
+                              href={`${BACKEND_URL}${n.attachmentUrl}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()} // prevent card click toggle
+                              className="text-[10px] font-bold text-gold hover:underline flex items-center space-x-1"
+                            >
+                              <span>Download attachment</span>
+                              <ArrowRight size={10} />
+                            </a>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

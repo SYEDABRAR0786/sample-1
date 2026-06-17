@@ -1,9 +1,18 @@
 [
   {
-    "id": "a18b891c-cad5-448b-8b28-9e00d63b9460",
-    "cadet_id": "1",
-    "session_id": "df66b47a-b8a0-499b-865c-5174966667c9",
-    "marked_at": "2026-06-07T06:35:47.801Z",
+    "id": "b1b5bd83-1072-4bbd-a35b-0e71a393085a",
+    "cadet_id": "test-cadet-id",
+    "session_id": "1a647250-25ea-4a48-b8d1-2c3de711ee10",
+    "marked_at": "2026-06-16T14:40:12.460Z",
+    "method": "face_recognition",
+    "distance": 0,
+    "ip_address": "::1"
+  },
+  {
+    "id": "3089e105-3389-40d2-990e-b0082d39d8c9",
+    "cadet_id": "test-cadet-id",
+    "session_id": "9a8bb7a0-b4a8-43a6-8703-0febb358c2a5",
+    "marked_at": "2026-06-16T15:13:14.095Z",
     "method": "face_recognition",
     "distance": 0,
     "ip_address": "::1"

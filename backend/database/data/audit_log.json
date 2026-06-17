@@ -27,5 +27,128 @@
     "result": "success",
     "distance": 0,
     "ip": "::1"
+  },
+  {
+    "id": "7d7e153b-dadb-4dd2-b514-7d6156d1b90a",
+    "timestamp": "2026-06-16T08:55:05.944Z",
+    "cadet_id": "1",
+    "session_id": "a8cdba33-c7b8-416c-a3c4-1be3b05b8755",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  },
+  {
+    "id": "cc459f8f-fdb3-4058-9681-b879ca0a3c02",
+    "timestamp": "2026-06-16T11:16:54.870Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "test-session-id",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  },
+  {
+    "id": "2607881a-bc24-4483-a22a-a73f9fb1eb75",
+    "timestamp": "2026-06-16T14:39:14.281Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "1a647250-25ea-4a48-b8d1-2c3de711ee10",
+    "result": "location_required",
+    "reason": "Cadet did not share GPS location",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "f7a72368-7891-41c3-8df6-75762b695a37",
+    "timestamp": "2026-06-16T14:39:45.902Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "1a647250-25ea-4a48-b8d1-2c3de711ee10",
+    "result": "location_required",
+    "reason": "Cadet did not share GPS location",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "1975859a-660b-433e-825b-41051bfc7d3b",
+    "timestamp": "2026-06-16T14:40:12.462Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "1a647250-25ea-4a48-b8d1-2c3de711ee10",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  },
+  {
+    "id": "b28cc9da-f9fb-459d-855e-de49d7a06004",
+    "timestamp": "2026-06-16T15:10:04.415Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "9a8bb7a0-b4a8-43a6-8703-0febb358c2a5",
+    "result": "location_required",
+    "reason": "Cadet did not share GPS location",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "43461b2f-109d-45d9-8cca-283c325ba902",
+    "timestamp": "2026-06-16T15:10:41.251Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "9a8bb7a0-b4a8-43a6-8703-0febb358c2a5",
+    "result": "location_required",
+    "reason": "Cadet did not share GPS location",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "7c8dd4b3-ed37-4d77-b1a2-825d9743ba54",
+    "timestamp": "2026-06-16T15:11:10.209Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "9a8bb7a0-b4a8-43a6-8703-0febb358c2a5",
+    "result": "location_required",
+    "reason": "Cadet did not share GPS location",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "c18af266-8422-4c7a-9ec0-d92c19caea66",
+    "timestamp": "2026-06-16T15:13:14.097Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "9a8bb7a0-b4a8-43a6-8703-0febb358c2a5",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  },
+  {
+    "id": "4b8c4b16-f497-4bf2-88f0-4f07e47c3328",
+    "timestamp": "2026-06-17T02:42:36.266Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "adfd0ba0-8a87-4998-aa64-88b449eabb3b",
+    "result": "outside_geofence",
+    "reason": "Cadet is 697m away (limit: 20m)",
+    "distance": 696.6375
+  },
+  {
+    "id": "ef7c2b73-62a9-4fb1-a772-8c1ee0cbe57c",
+    "timestamp": "2026-06-17T02:42:36.304Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "adfd0ba0-8a87-4998-aa64-88b449eabb3b",
+    "result": "liveness_failed",
+    "reason": "Token not found or already consumed",
+    "distance": null,
+    "ip": "::1"
+  },
+  {
+    "id": "faa3d42a-cacf-4060-89f6-ea64091862fe",
+    "timestamp": "2026-06-17T02:42:59.319Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "90b4b00c-4f48-4c13-b7ab-f02d5c7cb8b1",
+    "result": "outside_geofence",
+    "reason": "Cadet is 697m away (limit: 20m)",
+    "distance": 696.6375
+  },
+  {
+    "id": "892f433f-1bf6-42e3-8426-074ba82b610e",
+    "timestamp": "2026-06-17T02:42:59.364Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "90b4b00c-4f48-4c13-b7ab-f02d5c7cb8b1",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
   }
 ]

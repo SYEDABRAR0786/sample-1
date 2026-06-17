@@ -34,6 +34,7 @@ app.use('/api/leaves', require('./routes/leaves'));
 app.use('/api/duties', require('./routes/duties'));
 app.use('/api/camps', require('./routes/camps'));
 app.use('/api/notices', require('./routes/notices'));
+app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/audit', require('./routes/audit'));
 
 // Admin Dashboard Analytics Stats Route
