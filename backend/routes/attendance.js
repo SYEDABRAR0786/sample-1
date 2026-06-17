@@ -104,8 +104,8 @@ router.post('/check-eligibility', requireAuth, async (req, res) => {
     }
 
     // Validate 4-digit token
-    const inputToken = (session_token || '').trim().toUpperCase();
-    const storedToken = (session.session_token || '').trim().toUpperCase();
+    const inputToken = (session_token || '').trim();
+    const storedToken = (session.session_token || '').trim();
     if (inputToken !== storedToken) {
       return res.status(400).json({ success: false, message: 'Invalid 4-digit session token' });
     }
@@ -259,8 +259,8 @@ router.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
       return res.status(403).json({ success: false, message: 'Invalid or expired session' });
     }
 
-    const inputToken = (session_token || '').trim().toUpperCase();
-    const storedToken = (session.session_token || '').trim().toUpperCase();
+    const inputToken = (session_token || '').trim();
+    const storedToken = (session.session_token || '').trim();
     if (inputToken !== storedToken) {
       await logAudit({ cadet_id, session_id, result: 'token_mismatch', reason: 'Verbal token mismatch', ip });
       return res.status(403).json({ success: false, message: 'Invalid or expired session' });

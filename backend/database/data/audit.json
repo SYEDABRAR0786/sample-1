@@ -430,5 +430,13 @@
     "adminId": "1",
     "action": "Admin Login",
     "timestamp": "2026-06-17T04:31:08.833Z"
+  },
+  {
+    "id": "55",
+    "createdAt": "2026-06-17T04:35:09.450Z",
+    "updatedAt": "2026-06-17T04:35:09.450Z",
+    "adminId": "1",
+    "action": "Admin Login",
+    "timestamp": "2026-06-17T04:35:09.449Z"
   }
 ]

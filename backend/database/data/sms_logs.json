@@ -138,5 +138,15 @@
     "message": "Your AIT Pune NCC Portal verification OTP is 375928. Valid for 10 minutes.",
     "status": "Sent (Simulated)",
     "timestamp": "2026-06-17T04:30:30.848Z"
+  },
+  {
+    "id": "15",
+    "createdAt": "2026-06-17T05:24:06.967Z",
+    "updatedAt": "2026-06-17T05:24:06.967Z",
+    "mobileNumber": "1234567890",
+    "cadetName": "Test Cadet",
+    "message": "NCC: Attendance marked for Test Integration Parade at 10:54 AM.",
+    "status": "Sent (Simulated)",
+    "timestamp": "2026-06-17T05:24:06.966Z"
   }
 ]

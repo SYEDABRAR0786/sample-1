@@ -186,5 +186,23 @@
     "result": "success",
     "distance": 0,
     "ip": "::1"
+  },
+  {
+    "id": "71c72ff5-f816-4e73-94db-8d370e956196",
+    "timestamp": "2026-06-17T05:24:06.861Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "a20cc0aa-1a08-4255-967f-4069202625a4",
+    "result": "outside_geofence",
+    "reason": "Cadet is 697m away (limit: 20m)",
+    "distance": 696.6375
+  },
+  {
+    "id": "876b8311-71ed-4fe4-aace-b4d41b35feb3",
+    "timestamp": "2026-06-17T05:24:06.911Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "a20cc0aa-1a08-4255-967f-4069202625a4",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
   }
 ]

@@ -607,7 +607,7 @@ export default function AttendanceScan() {
                     maxLength={4}
                     placeholder="ENTER 4-DIGIT TOKEN"
                     value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
+                    onChange={(e) => setTokenInput(e.target.value.replace(/\D/g, ''))}
                     className="w-full p-3 bg-[#F8F9FA] border border-gray-200 rounded-xl font-mono text-center font-bold tracking-widest text-sm focus:border-gold focus:outline-none transition-all"
                   />
                 </div>
