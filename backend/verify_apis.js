@@ -11,7 +11,7 @@ const db = require(path.join(BACKEND_DIR, 'database/db'));
 const { generateToken } = require(path.join(BACKEND_DIR, 'utils/tokenStore'));
 
 const cadetId = 'test-cadet-id';
-const session_token = '9999';
+const session_token = '0004';
 
 // Generate mock JWT token for cadet
 const cadetToken = jwt.sign({ id: cadetId, role: 'cadet' }, JWT_SECRET, { expiresIn: '1h' });

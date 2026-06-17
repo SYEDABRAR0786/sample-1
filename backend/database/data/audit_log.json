@@ -150,5 +150,41 @@
     "result": "success",
     "distance": 0,
     "ip": "::1"
+  },
+  {
+    "id": "f486bf2a-9114-45cd-a1d0-13153396f2ac",
+    "timestamp": "2026-06-17T04:19:49.998Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "a733651d-33e8-466d-af40-0699a5974778",
+    "result": "outside_geofence",
+    "reason": "Cadet is 697m away (limit: 20m)",
+    "distance": 696.6375
+  },
+  {
+    "id": "065a4528-78fd-4163-b7a2-c8c60e33b875",
+    "timestamp": "2026-06-17T04:19:50.047Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "a733651d-33e8-466d-af40-0699a5974778",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
+  },
+  {
+    "id": "07cc9c56-e6a1-40fd-a0ac-e5e32ef4f365",
+    "timestamp": "2026-06-17T04:21:48.638Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "6ce4f654-bc8b-448e-a105-a31a5dc0c43c",
+    "result": "outside_geofence",
+    "reason": "Cadet is 697m away (limit: 20m)",
+    "distance": 696.6375
+  },
+  {
+    "id": "2591bc2e-7eff-41a3-9f37-c324d93dab3d",
+    "timestamp": "2026-06-17T04:21:48.700Z",
+    "cadet_id": "test-cadet-id",
+    "session_id": "6ce4f654-bc8b-448e-a105-a31a5dc0c43c",
+    "result": "success",
+    "distance": 0,
+    "ip": "::1"
   }
 ]
